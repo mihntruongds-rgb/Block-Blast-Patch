@@ -51,8 +51,9 @@ static void saveConfig() {
 }
 
 // ============================================================
-// MEMORY SCANNER
+// MEMORY SCANNER (Commented out to prevent freeze)
 // ============================================================
+/*
 static void scanMemoryForScore() {
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         while (YES) {
@@ -87,6 +88,7 @@ static void scanMemoryForScore() {
         }
     });
 }
+*/
 
 // ============================================================
 // VECTOR ICONS
@@ -122,7 +124,6 @@ static CAShapeLayer* createIconLayer(int type, CGRect rect, UIColor *color) {
 // ============================================================
 @interface ProMenuVC : UIViewController
 @property (nonatomic, strong) UIView *contentContainer;
-@property (nonatomic, strong) UIVisualEffectView *blurView;
 @property (nonatomic, strong) UIView *solidBg;
 @property (nonatomic, strong) NSMutableArray *tabButtons;
 @property (nonatomic, strong) UILabel *titleLabel;
@@ -139,24 +140,16 @@ static CAShapeLayer* createIconLayer(int type, CGRect rect, UIColor *color) {
 }
 
 - (void)setupUI {
-    self.blurView = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleDark]];
-    self.blurView.frame = self.view.bounds;
-    self.blurView.layer.cornerRadius = 20;
-    self.blurView.clipsToBounds = YES;
-    self.blurView.layer.borderWidth = 1.0;
-    self.blurView.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.2].CGColor;
-    
     self.solidBg = [[UIView alloc] initWithFrame:self.view.bounds];
-    self.solidBg.backgroundColor = [UIColor colorWithRed:0.08 green:0.08 blue:0.12 alpha:menuOpacity];
+    self.solidBg.backgroundColor = [UIColor colorWithRed:0.1 green:0.1 blue:0.15 alpha:0.95];
     self.solidBg.layer.cornerRadius = 20;
     self.solidBg.clipsToBounds = YES;
-    
+    self.solidBg.layer.borderWidth = 1.0;
+    self.solidBg.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.2].CGColor;
     [self.view addSubview:self.solidBg];
-    [self.view addSubview:self.blurView];
-    [self updateTheme];
     
     UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 130)];
-    header.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.03];
+    header.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.05];
     
     self.titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(0, 15, self.view.bounds.size.width, 30)];
     self.titleLabel.text = @"minhtruong ios";
@@ -200,9 +193,11 @@ static CAShapeLayer* createIconLayer(int type, CGRect rect, UIColor *color) {
 }
 
 - (void)updateTheme {
-    self.blurView.hidden = !isGlassTheme;
-    self.solidBg.hidden = isGlassTheme;
-    self.solidBg.backgroundColor = [UIColor colorWithRed:0.08 green:0.08 blue:0.12 alpha:menuOpacity];
+    if (isGlassTheme) {
+        self.solidBg.backgroundColor = [UIColor colorWithRed:0.1 green:0.1 blue:0.15 alpha:menuOpacity];
+    } else {
+        self.solidBg.backgroundColor = [UIColor colorWithRed:0.05 green:0.05 blue:0.08 alpha:menuOpacity];
+    }
 }
 
 - (void)updateTitleGlow {
@@ -379,7 +374,7 @@ static CAShapeLayer* createIconLayer(int type, CGRect rect, UIColor *color) {
 @end
 
 // ============================================================
-// GLOBAL TOGGLE LOGIC (UIApplication Category)
+// GLOBAL TOGGLE LOGIC
 // ============================================================
 @interface UIApplication (MenuToggle)
 - (void)toggleMenuAction;
@@ -387,29 +382,30 @@ static CAShapeLayer* createIconLayer(int type, CGRect rect, UIColor *color) {
 
 @implementation UIApplication (MenuToggle)
 - (void)toggleMenuAction {
-    if (menuWindow.isHidden) {
-        menuWindow.hidden = NO;
-        menuWindow.alpha = 0.0;
-        menuWindow.transform = CGAffineTransformMakeScale(0.8, 0.8);
-        
-        [UIView animateWithDuration:0.4 delay:0 usingSpringWithDamping:0.7 initialSpringVelocity:0.5 options:UIViewAnimationOptionAllowUserInteraction animations:^{
-            menuWindow.alpha = 1.0;
-            menuWindow.transform = CGAffineTransformIdentity;
-        } completion:nil];
-    } else {
-        [UIView animateWithDuration:0.3 animations:^{
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (menuWindow.isHidden) {
+            menuWindow.hidden = NO;
             menuWindow.alpha = 0.0;
             menuWindow.transform = CGAffineTransformMakeScale(0.8, 0.8);
-        } completion:^(BOOL finished) {
-            menuWindow.hidden = YES;
-            menuWindow.transform = CGAffineTransformIdentity;
-        }];
-    }
+            
+            [UIView animateWithDuration:0.3 animations:^{
+                menuWindow.alpha = 1.0;
+                menuWindow.transform = CGAffineTransformIdentity;
+            }];
+        } else {
+            [UIView animateWithDuration:0.3 animations:^{
+                menuWindow.alpha = 0.0;
+                menuWindow.transform = CGAffineTransformMakeScale(0.8, 0.8);
+            } completion:^(BOOL finished) {
+                menuWindow.hidden = YES;
+            }];
+        }
+    });
 }
 @end
 
 // ============================================================
-// AURORA TEXT & GLOBAL TAP
+// AURORA TEXT OVERLAY
 // ============================================================
 static void showAuroraText() {
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -497,7 +493,6 @@ static void init() {
     @try {
         loadConfig();
         
-        // Setup Menu Window
         CGRect screen = [UIScreen mainScreen].bounds;
         CGFloat width = 320;
         CGFloat height = 520;
@@ -507,7 +502,6 @@ static void init() {
         menuWindow.rootViewController = [[ProMenuVC alloc] init];
         menuWindow.hidden = YES;
         
-        // Hooks
         Class userDefaultsClass = NSClassFromString(@"NSUserDefaults");
         if (userDefaultsClass) {
             Method m = class_getInstanceMethod(userDefaultsClass, @selector(objectForKey:));
@@ -523,13 +517,8 @@ static void init() {
             method_setImplementation(vda, (IMP)new_viewDidAppear);
         }
         
-        // Global 3-finger triple tap on main window
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                    // Tìm dòng này:
-        // UIWindow *mainWin = [UIApplication sharedApplication].keyWindow;
-        
-        // Đổi thành dòng này:
-        UIWindow *mainWin = [UIApplication sharedApplication].windows.firstObject;
+            UIWindow *mainWin = [UIApplication sharedApplication].windows.firstObject;
             if (mainWin) {
                 UITapGestureRecognizer *globalTap = [[UITapGestureRecognizer alloc] initWithTarget:[UIApplication sharedApplication] action:@selector(toggleMenuAction)];
                 globalTap.numberOfTouchesRequired = 3;
@@ -542,6 +531,5 @@ static void init() {
         [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:nil usingBlock:^(NSNotification *note) { isAppActive = NO; }];
         [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:nil usingBlock:^(NSNotification *note) { isAppActive = YES; }];
         
-        scanMemoryForScore();
     } @catch (NSException *e) {}
 }
