@@ -232,7 +232,7 @@ static CAShapeLayer* createIconLayer(int type, CGRect rect, UIColor *color) {
     for (UIButton *btn in self.tabButtons) {
         BOOL active = (btn.tag == tab);
         UIColor *c = active ? [UIColor cyanColor] : [UIColor grayColor];
-        [btn viewWithTag:100].textColor = c;
+        ((UILabel *)[btn viewWithTag:100]).textColor = c;
         for (CALayer *l in btn.layer.sublayers) {
             if ([l isKindOfClass:[CAShapeLayer class]]) ((CAShapeLayer*)l).strokeColor = c.CGColor;
         }
