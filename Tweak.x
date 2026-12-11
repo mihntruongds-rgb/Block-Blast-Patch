@@ -118,7 +118,7 @@ static CAShapeLayer* createIconLayer(int type, CGRect rect, UIColor *color) {
 }
 
 // ============================================================
-// MENU VC
+// MENU VIEW CONTROLLER
 // ============================================================
 @interface ProMenuVC : UIViewController
 @property (nonatomic, strong) UIView *contentContainer;
@@ -380,40 +380,27 @@ static CAShapeLayer* createIconLayer(int type, CGRect rect, UIColor *color) {
 + (void)toggleMenu {
     if (menuWindow.isHidden) {
         menuWindow.hidden = NO;
-        menuWindow.transform = CGAffineTransformMakeScale(0.01, 0.01);
-        menuWindow.layer.anchorPoint = CGPointMake(0, 0);
-        menuWindow.layer.position = CGPointMake(0, 0);
-        if (isGlassTheme) {
-            [UIView animateWithDuration:0.6 delay:0 usingSpringWithDamping:0.6 initialSpringVelocity:0.5 options:UIViewAnimationOptionAllowUserInteraction animations:^{
-                menuWindow.transform = CGAffineTransformIdentity;
-            } completion:nil];
-        } else {
+        menuWindow.alpha = 0.0;
+        menuWindow.transform = CGAffineTransformMakeScale(0.8, 0.8);
+        
+        [UIView animateWithDuration:0.4 delay:0 usingSpringWithDamping:0.7 initialSpringVelocity:0.5 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+            menuWindow.alpha = 1.0;
             menuWindow.transform = CGAffineTransformIdentity;
-            menuWindow.alpha = 0.0;
-            [UIView animateWithDuration:0.3 animations:^{ menuWindow.alpha = 1.0; }];
-        }
+        } completion:nil];
     } else {
-        if (isGlassTheme) {
-            [UIView animateWithDuration:0.4 animations:^{
-                menuWindow.transform = CGAffineTransformMakeScale(0.01, 0.01);
-            } completion:^(BOOL finished) {
-                menuWindow.hidden = YES;
-                menuWindow.transform = CGAffineTransformIdentity;
-            }];
-        } else {
-            [UIView animateWithDuration:0.3 animations:^{
-                menuWindow.alpha = 0.0;
-            } completion:^(BOOL finished) {
-                menuWindow.hidden = YES;
-                menuWindow.alpha = 1.0;
-            }];
-        }
+        [UIView animateWithDuration:0.3 animations:^{
+            menuWindow.alpha = 0.0;
+            menuWindow.transform = CGAffineTransformMakeScale(0.8, 0.8);
+        } completion:^(BOOL finished) {
+            menuWindow.hidden = YES;
+            menuWindow.transform = CGAffineTransformIdentity;
+        }];
     }
 }
 @end
 
 // ============================================================
-// AURORA TEXT
+// AURORA TEXT OVERLAY
 // ============================================================
 static void showAuroraText() {
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -421,24 +408,32 @@ static void showAuroraText() {
             static BOOL created = NO;
             if (created) return;
             created = YES;
-            textWindow = [[UIWindow alloc] initWithFrame:CGRectMake(0, [UIScreen mainScreen].bounds.size.height - 80, [UIScreen mainScreen].bounds.size.width, 40)];
-            textWindow.windowLevel = UIWindowLevelAlert;
+            
+            textWindow = [[UIWindow alloc] initWithFrame:CGRectMake(0, [UIScreen mainScreen].bounds.size.height - 100, [UIScreen mainScreen].bounds.size.width, 60)];
+            textWindow.windowLevel = UIWindowLevelAlert + 1;
             textWindow.backgroundColor = [UIColor clearColor];
             textWindow.userInteractionEnabled = YES;
-            UIButton *btn = [UIButton buttonWithType:UIButtonTypeCustom];
-            btn.frame = textWindow.bounds;
-            [btn addTarget:[ProMenuVC class] action:@selector(toggleMenu) forControlEvents:UIControlEventTouchUpInside];
-            [textWindow addSubview:btn];
+            
+            UIView *tapView = [[UIView alloc] initWithFrame:textWindow.bounds];
+            tapView.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.3];
+            tapView.layer.cornerRadius = 15;
+            
+            UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:NSClassFromString(@"ProMenuVC") action:@selector(toggleMenu)];
+            [tapView addGestureRecognizer:tap];
+            [textWindow addSubview:tapView];
+            
             CATextLayer *textLayer = [CATextLayer layer];
             textLayer.frame = textWindow.bounds;
             textLayer.string = @"minhtruong ios";
             textLayer.fontSize = 24;
             textLayer.alignmentMode = kCAAlignmentCenter;
             textLayer.contentsScale = [UIScreen mainScreen].scale;
+            
             UIFont *font = [UIFont fontWithName:@"SFProRounded-Bold" size:24];
             if (!font) font = [UIFont boldSystemFontOfSize:24];
             CGFontRef fontRef = CGFontCreateWithFontName((__bridge CFStringRef)font.fontName);
             textLayer.font = fontRef;
+            
             CAGradientLayer *gradient = [CAGradientLayer layer];
             gradient.frame = textWindow.bounds;
             gradient.startPoint = CGPointMake(0, 0.5);
@@ -449,25 +444,28 @@ static void showAuroraText() {
                 (id)[UIColor greenColor].CGColor, (id)[UIColor cyanColor].CGColor
             ];
             gradient.locations = @[@0.0, @0.2, @0.4, @0.6, @0.8, @1.0];
+            
             CABasicAnimation *wave = [CABasicAnimation animationWithKeyPath:@"locations"];
             wave.fromValue = @[@0.0, @0.2, @0.4, @0.6, @0.8, @1.0];
             wave.toValue = @[@-0.5, @-0.3, @-0.1, @0.1, @0.3, @0.5];
             wave.duration = 3.0;
             wave.repeatCount = HUGE_VALF;
             [gradient addAnimation:wave forKey:@"aurora"];
+            
             textLayer.mask = gradient;
             textLayer.shadowColor = [UIColor whiteColor].CGColor;
             textLayer.shadowRadius = 12.0;
             textLayer.shadowOpacity = 0.8;
             textLayer.shadowOffset = CGSizeZero;
-            [textWindow.layer addSublayer:textLayer];
+            
+            [tapView.layer addSublayer:textLayer];
             textWindow.hidden = NO;
         } @catch (NSException *e) {}
     });
 }
 
 // ============================================================
-// HOOKS
+// HOOKS & INIT
 // ============================================================
 static id (*orig_objectForKey)(id, SEL, NSString *);
 static id new_objectForKey(id self, SEL _cmd, NSString *key) {
@@ -498,6 +496,7 @@ static void init() {
         menuWindow.backgroundColor = [UIColor clearColor];
         menuWindow.rootViewController = [[ProMenuVC alloc] init];
         menuWindow.hidden = YES;
+        
         Class userDefaultsClass = NSClassFromString(@"NSUserDefaults");
         if (userDefaultsClass) {
             Method m = class_getInstanceMethod(userDefaultsClass, @selector(objectForKey:));
@@ -506,13 +505,16 @@ static void init() {
                 method_setImplementation(m, (IMP)new_objectForKey);
             }
         }
+        
         Method vda = class_getInstanceMethod([UIViewController class], @selector(viewDidAppear:));
         if (vda) {
             orig_viewDidAppear = (void *)method_getImplementation(vda);
             method_setImplementation(vda, (IMP)new_viewDidAppear);
         }
+        
         [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:nil usingBlock:^(NSNotification *note) { isAppActive = NO; }];
         [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:nil usingBlock:^(NSNotification *note) { isAppActive = YES; }];
+        
         scanMemoryForScore();
     } @catch (NSException *e) {}
 }
