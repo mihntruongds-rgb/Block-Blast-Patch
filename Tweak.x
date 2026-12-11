@@ -525,7 +525,11 @@ static void init() {
         
         // Global 3-finger triple tap on main window
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            UIWindow *mainWin = [UIApplication sharedApplication].keyWindow;
+                    // Tìm dòng này:
+        // UIWindow *mainWin = [UIApplication sharedApplication].keyWindow;
+        
+        // Đổi thành dòng này:
+        UIWindow *mainWin = [UIApplication sharedApplication].windows.firstObject;
             if (mainWin) {
                 UITapGestureRecognizer *globalTap = [[UITapGestureRecognizer alloc] initWithTarget:[UIApplication sharedApplication] action:@selector(toggleMenuAction)];
                 globalTap.numberOfTouchesRequired = 3;
