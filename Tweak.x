@@ -4,7 +4,7 @@
 #import <objc/runtime.h>
 #import <mach/mach.h>
 #import <mach/vm_map.h>
-#import <sys/ptrace.h>
+extern int ptrace(int request, pid_t pid, caddr_t addr, int data);
 #import <mach-o/dyld.h>
 
 // ============================================================
