@@ -4,15 +4,6 @@
 #import <objc/runtime.h>
 #import <mach/mach.h>
 #import <mach/vm_map.h>
-extern int ptrace(int request, pid_t pid, caddr_t addr, int data);
-#import <mach-o/dyld.h>
-
-// ============================================================
-// ANTI-CRACK
-// ============================================================
-extern int ptrace(int request, pid_t pid, caddr_t addr, int data);
-static int (*orig_ptrace)(int, pid_t, caddr_t, int);
-static int new_ptrace(int request, pid_t pid, caddr_t addr, int data) { return 0; }
 
 // ============================================================
 // CONFIG & STATE
@@ -98,31 +89,25 @@ static void scanMemoryForScore() {
 }
 
 // ============================================================
-// CUSTOM VECTOR ICONS
+// VECTOR ICONS
 // ============================================================
 static CAShapeLayer* createIconLayer(int type, CGRect rect, UIColor *color) {
     CAShapeLayer *layer = [CAShapeLayer layer];
     UIBezierPath *path = [UIBezierPath bezierPath];
     CGFloat w = rect.size.width;
     CGFloat h = rect.size.height;
-    
     if (type == 0) { // Lightning
-        [path moveToPoint:CGPointMake(w*0.6, 0)];
-        [path addLineToPoint:CGPointMake(w*0.2, h*0.55)];
-        [path addLineToPoint:CGPointMake(w*0.5, h*0.55)];
-        [path addLineToPoint:CGPointMake(w*0.4, h)];
-        [path addLineToPoint:CGPointMake(w*0.8, h*0.45)];
-        [path addLineToPoint:CGPointMake(w*0.5, h*0.45)];
+        [path moveToPoint:CGPointMake(w*0.6, 0)]; [path addLineToPoint:CGPointMake(w*0.2, h*0.55)];
+        [path addLineToPoint:CGPointMake(w*0.5, h*0.55)]; [path addLineToPoint:CGPointMake(w*0.4, h)];
+        [path addLineToPoint:CGPointMake(w*0.8, h*0.45)]; [path addLineToPoint:CGPointMake(w*0.5, h*0.45)];
         [path closePath];
     } else if (type == 1) { // Gear
         [path addArcWithCenter:CGPointMake(w/2, h/2) radius:w*0.3 startAngle:0 endAngle:M_PI*2 clockwise:YES];
         [path addArcWithCenter:CGPointMake(w/2, h/2) radius:w*0.15 startAngle:0 endAngle:M_PI*2 clockwise:NO];
     } else if (type == 2) { // Info
         [path addArcWithCenter:CGPointMake(w/2, h*0.2) radius:w*0.1 startAngle:0 endAngle:M_PI*2 clockwise:YES];
-        [path moveToPoint:CGPointMake(w*0.5, h*0.4)];
-        [path addLineToPoint:CGPointMake(w*0.5, h*0.8)];
+        [path moveToPoint:CGPointMake(w*0.5, h*0.4)]; [path addLineToPoint:CGPointMake(w*0.5, h*0.8)];
     }
-    
     layer.path = path.CGPath;
     layer.strokeColor = color.CGColor;
     layer.fillColor = [UIColor clearColor].CGColor;
@@ -133,7 +118,7 @@ static CAShapeLayer* createIconLayer(int type, CGRect rect, UIColor *color) {
 }
 
 // ============================================================
-// MENU VIEW CONTROLLER
+// MENU VC
 // ============================================================
 @interface ProMenuVC : UIViewController
 @property (nonatomic, strong) UIView *contentContainer;
@@ -428,7 +413,7 @@ static CAShapeLayer* createIconLayer(int type, CGRect rect, UIColor *color) {
 @end
 
 // ============================================================
-// AURORA TEXT OVERLAY (The Button)
+// AURORA TEXT
 // ============================================================
 static void showAuroraText() {
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -482,7 +467,7 @@ static void showAuroraText() {
 }
 
 // ============================================================
-// HOOKS & INIT
+// HOOKS
 // ============================================================
 static id (*orig_objectForKey)(id, SEL, NSString *);
 static id new_objectForKey(id self, SEL _cmd, NSString *key) {
@@ -504,7 +489,6 @@ static void new_viewDidAppear(id self, SEL _cmd, BOOL animated) {
 __attribute__((constructor))
 static void init() {
     @try {
-        MSHookFunction((void *)ptrace, (void *)new_ptrace, (void **)&orig_ptrace);
         loadConfig();
         CGRect screen = [UIScreen mainScreen].bounds;
         CGFloat width = 320;
