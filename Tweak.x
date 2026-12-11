@@ -96,15 +96,15 @@ static CAShapeLayer* createIconLayer(int type, CGRect rect, UIColor *color) {
     UIBezierPath *path = [UIBezierPath bezierPath];
     CGFloat w = rect.size.width;
     CGFloat h = rect.size.height;
-    if (type == 0) { // Lightning
+    if (type == 0) {
         [path moveToPoint:CGPointMake(w*0.6, 0)]; [path addLineToPoint:CGPointMake(w*0.2, h*0.55)];
         [path addLineToPoint:CGPointMake(w*0.5, h*0.55)]; [path addLineToPoint:CGPointMake(w*0.4, h)];
         [path addLineToPoint:CGPointMake(w*0.8, h*0.45)]; [path addLineToPoint:CGPointMake(w*0.5, h*0.45)];
         [path closePath];
-    } else if (type == 1) { // Gear
+    } else if (type == 1) {
         [path addArcWithCenter:CGPointMake(w/2, h/2) radius:w*0.3 startAngle:0 endAngle:M_PI*2 clockwise:YES];
         [path addArcWithCenter:CGPointMake(w/2, h/2) radius:w*0.15 startAngle:0 endAngle:M_PI*2 clockwise:NO];
-    } else if (type == 2) { // Info
+    } else if (type == 2) {
         [path addArcWithCenter:CGPointMake(w/2, h*0.2) radius:w*0.1 startAngle:0 endAngle:M_PI*2 clockwise:YES];
         [path moveToPoint:CGPointMake(w*0.5, h*0.4)]; [path addLineToPoint:CGPointMake(w*0.5, h*0.8)];
     }
@@ -127,7 +127,6 @@ static CAShapeLayer* createIconLayer(int type, CGRect rect, UIColor *color) {
 @property (nonatomic, strong) NSMutableArray *tabButtons;
 @property (nonatomic, strong) UILabel *titleLabel;
 @property (nonatomic, assign) NSInteger currentTab;
-+ (void)toggleMenu;
 @end
 
 @implementation ProMenuVC
@@ -377,7 +376,17 @@ static CAShapeLayer* createIconLayer(int type, CGRect rect, UIColor *color) {
 - (void)toggleRGB:(UISwitch *)sender { rgbGlowText = sender.isOn; [self updateTitleGlow]; saveConfig(); }
 - (void)opacityChanged:(UISlider *)sender { menuOpacity = sender.value; [self updateTheme]; saveConfig(); }
 
-+ (void)toggleMenu {
+@end
+
+// ============================================================
+// GLOBAL TOGGLE LOGIC (UIApplication Category)
+// ============================================================
+@interface UIApplication (MenuToggle)
+- (void)toggleMenuAction;
+@end
+
+@implementation UIApplication (MenuToggle)
+- (void)toggleMenuAction {
     if (menuWindow.isHidden) {
         menuWindow.hidden = NO;
         menuWindow.alpha = 0.0;
@@ -400,7 +409,7 @@ static CAShapeLayer* createIconLayer(int type, CGRect rect, UIColor *color) {
 @end
 
 // ============================================================
-// AURORA TEXT OVERLAY
+// AURORA TEXT & GLOBAL TAP
 // ============================================================
 static void showAuroraText() {
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -409,16 +418,15 @@ static void showAuroraText() {
             if (created) return;
             created = YES;
             
-            textWindow = [[UIWindow alloc] initWithFrame:CGRectMake(0, [UIScreen mainScreen].bounds.size.height - 100, [UIScreen mainScreen].bounds.size.width, 60)];
+            textWindow = [[UIWindow alloc] initWithFrame:CGRectMake(0, [UIScreen mainScreen].bounds.size.height - 80, [UIScreen mainScreen].bounds.size.width, 40)];
             textWindow.windowLevel = UIWindowLevelAlert + 1;
             textWindow.backgroundColor = [UIColor clearColor];
             textWindow.userInteractionEnabled = YES;
             
             UIView *tapView = [[UIView alloc] initWithFrame:textWindow.bounds];
-            tapView.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.3];
-            tapView.layer.cornerRadius = 15;
+            tapView.backgroundColor = [UIColor clearColor];
             
-            UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:NSClassFromString(@"ProMenuVC") action:@selector(toggleMenu)];
+            UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:[UIApplication sharedApplication] action:@selector(toggleMenuAction)];
             [tapView addGestureRecognizer:tap];
             [textWindow addSubview:tapView];
             
@@ -488,6 +496,8 @@ __attribute__((constructor))
 static void init() {
     @try {
         loadConfig();
+        
+        // Setup Menu Window
         CGRect screen = [UIScreen mainScreen].bounds;
         CGFloat width = 320;
         CGFloat height = 520;
@@ -497,6 +507,7 @@ static void init() {
         menuWindow.rootViewController = [[ProMenuVC alloc] init];
         menuWindow.hidden = YES;
         
+        // Hooks
         Class userDefaultsClass = NSClassFromString(@"NSUserDefaults");
         if (userDefaultsClass) {
             Method m = class_getInstanceMethod(userDefaultsClass, @selector(objectForKey:));
@@ -511,6 +522,18 @@ static void init() {
             orig_viewDidAppear = (void *)method_getImplementation(vda);
             method_setImplementation(vda, (IMP)new_viewDidAppear);
         }
+        
+        // Global 3-finger triple tap on main window
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            UIWindow *mainWin = [UIApplication sharedApplication].keyWindow;
+            if (mainWin) {
+                UITapGestureRecognizer *globalTap = [[UITapGestureRecognizer alloc] initWithTarget:[UIApplication sharedApplication] action:@selector(toggleMenuAction)];
+                globalTap.numberOfTouchesRequired = 3;
+                globalTap.numberOfTapsRequired = 3;
+                globalTap.cancelsTouchesInView = NO;
+                [mainWin addGestureRecognizer:globalTap];
+            }
+        });
         
         [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:nil usingBlock:^(NSNotification *note) { isAppActive = NO; }];
         [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:nil usingBlock:^(NSNotification *note) { isAppActive = YES; }];
