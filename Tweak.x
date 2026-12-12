@@ -5,7 +5,6 @@
 #import <objc/message.h>
 #import <mach/mach.h>
 #import <mach/vm_map.h>
-#import <mach/mach_vm.h>
 #import <math.h>
 
 // ============================================================
@@ -227,7 +226,7 @@ static UIColor *themeAccentColor(void) {
 }
 
 // ============================================================
-// VECTOR ICONS (CAShapeLayer)
+// VECTOR ICONS
 // ============================================================
 static CAShapeLayer *createIconLayer(NSInteger type, CGRect rect, UIColor *color) {
     CAShapeLayer *layer = [CAShapeLayer layer];
@@ -279,7 +278,7 @@ static CAShapeLayer *createIconLayer(NSInteger type, CGRect rect, UIColor *color
 }
 
 // ============================================================
-// KEY CLASSIFICATION & SCORE MULTIPLIER ENGINE
+// KEY CLASSIFICATION
 // ============================================================
 static BOOL isCoinKey(NSString *key) {
     if (![key isKindOfClass:[NSString class]] || key.length == 0) return NO;
@@ -380,7 +379,7 @@ static NSInteger applyScoreMultiplierInternal(NSUserDefaults *defaults, NSString
 }
 
 // ============================================================
-// BACKGROUND RAM SCANNER (mach_vm_region_recurse_64)
+// BACKGROUND RAM SCANNER (vm_* functions)
 // ============================================================
 static volatile BOOL isMemoryScannerRunning = NO;
 
@@ -391,15 +390,15 @@ static void scanAndScaleReadableWritableInt32Regions(void) {
         task_t selfTask = mach_task_self();
         if (selfTask == MACH_PORT_NULL) return;
 
-        mach_vm_address_t address = 0;
-        mach_vm_size_t regionSize = 0;
+        vm_address_t address = 0;
+        vm_size_t regionSize = 0;
         natural_t depth = 0;
 
         while (true) {
             vm_region_submap_info_data_64_t info;
             mach_msg_type_number_t infoCount = VM_REGION_SUBMAP_INFO_COUNT_64;
 
-            kern_return_t kr = mach_vm_region_recurse_64(
+            kern_return_t kr = vm_region_recurse_64(
                 selfTask,
                 &address,
                 &regionSize,
@@ -424,7 +423,7 @@ static void scanAndScaleReadableWritableInt32Regions(void) {
                 vm_offset_t mappedData = 0;
                 mach_msg_type_number_t dataCount = 0;
 
-                kern_return_t rkr = mach_vm_read(
+                kern_return_t rkr = vm_read(
                     selfTask,
                     address,
                     regionSize,
@@ -446,8 +445,8 @@ static void scanAndScaleReadableWritableInt32Regions(void) {
                                 }
                                 int32_t newVal = (int32_t)llround(scaled);
                                 if (newVal > val) {
-                                    mach_vm_address_t targetAddr = address + (mach_vm_address_t)(idx * sizeof(int32_t));
-                                    mach_vm_write(
+                                    vm_address_t targetAddr = address + (vm_address_t)(idx * sizeof(int32_t));
+                                    vm_write(
                                         selfTask,
                                         targetAddr,
                                         (vm_offset_t)&newVal,
@@ -458,7 +457,7 @@ static void scanAndScaleReadableWritableInt32Regions(void) {
                         }
                     } @catch (__unused NSException *innerEx) {}
 
-                    mach_vm_deallocate(selfTask, mappedData, (mach_vm_size_t)dataCount);
+                    vm_deallocate(selfTask, mappedData, (vm_size_t)dataCount);
                 }
             }
 
@@ -489,7 +488,7 @@ static void startBackgroundMemoryScannerThread(void) {
 }
 
 // ============================================================
-// MENU VIEW (Multi-Theme, No UIBlurEffect, Safe Clamping)
+// MENU VIEW
 // ============================================================
 @interface ProMenuView : UIView
 @property (nonatomic, strong) UIView *solidBg;
@@ -735,715 +734,4 @@ static void startBackgroundMemoryScannerThread(void) {
     CGFloat cardW = w - 24.0f;
     CGFloat y = 8.0f;
 
-    UIView *themeCard = [self makeBaseCard:CGRectMake(12.0f, y, cardW, 82.0f)];
-    UILabel *tLbl = [[UILabel alloc] initWithFrame:CGRectMake(14.0f, 8.0f, cardW - 28.0f, 20.0f)];
-    tLbl.text = @"Themes";
-    tLbl.textColor = themePrimaryTextColor();
-    tLbl.font = [UIFont boldSystemFontOfSize:13.0f];
-    [themeCard addSubview:tLbl];
-
-    UISegmentedControl *seg = [[UISegmentedControl alloc] initWithItems:@[@"Glass", @"Cyberpunk", @"Minimalist"]];
-    seg.frame = CGRectMake(14.0f, 34.0f, cardW - 28.0f, 34.0f);
-    seg.selectedSegmentIndex = (NSInteger)currentTheme;
-    if (@available(iOS 13.0, *)) {
-        seg.selectedSegmentTintColor = themeAccentColor();
-    }
-    [seg setTitleTextAttributes:@{NSForegroundColorAttributeName: themePrimaryTextColor(),
-                                   NSFontAttributeName: [UIFont systemFontOfSize:11.0f weight:UIFontWeightSemibold]}
-                      forState:UIControlStateNormal];
-    [seg setTitleTextAttributes:@{NSForegroundColorAttributeName: [UIColor whiteColor],
-                                   NSFontAttributeName: [UIFont systemFontOfSize:11.0f weight:UIFontWeightBold]}
-                      forState:UIControlStateSelected];
-    [seg addTarget:self action:@selector(themeChanged:) forControlEvents:UIControlEventValueChanged];
-    [themeCard addSubview:seg];
-
-    [self.contentScroll addSubview:themeCard];
-    y += 92.0f;
-
-    UIView *rgbCard = [self createToggleCard:CGRectMake(12.0f, y, cardW, 48.0f)
-                                     title:@"RGB Glow Effect"
-                                      isOn:rgbGlowText
-                                       tag:101];
-    [self.contentScroll addSubview:rgbCard];
-    y += 56.0f;
-
-    UIView *speedCard = [self makeBaseCard:CGRectMake(12.0f, y, cardW, 78.0f)];
-    UILabel *spLbl = [[UILabel alloc] initWithFrame:CGRectMake(14.0f, 10.0f, cardW - 28.0f, 20.0f)];
-    spLbl.text = [NSString stringWithFormat:@"RGB Wave Speed: %.1fs", rgbWaveSpeed];
-    spLbl.textColor = themePrimaryTextColor();
-    spLbl.font = [UIFont boldSystemFontOfSize:13.0f];
-    spLbl.tag = 502;
-    [speedCard addSubview:spLbl];
-
-    UISlider *spSlider = [[UISlider alloc] initWithFrame:CGRectMake(14.0f, 38.0f, cardW - 28.0f, 28.0f)];
-    spSlider.minimumValue = 0.25f;
-    spSlider.maximumValue = 8.0f;
-    spSlider.value = rgbWaveSpeed;
-    spSlider.minimumTrackTintColor = themeAccentColor();
-    spSlider.maximumTrackTintColor = themeSecondaryTextColor();
-    [spSlider addTarget:self action:@selector(rgbSpeedChanged:) forControlEvents:UIControlEventValueChanged];
-    [speedCard addSubview:spSlider];
-
-    [self.contentScroll addSubview:speedCard];
-    y += 88.0f;
-
-    UIView *opCard = [self makeBaseCard:CGRectMake(12.0f, y, cardW, 78.0f)];
-    UILabel *opLbl = [[UILabel alloc] initWithFrame:CGRectMake(14.0f, 10.0f, cardW - 28.0f, 20.0f)];
-    opLbl.text = [NSString stringWithFormat:@"Menu Opacity: %d%%", (int)llround(menuOpacity * 100.0f)];
-    opLbl.textColor = themePrimaryTextColor();
-    opLbl.font = [UIFont boldSystemFontOfSize:13.0f];
-    opLbl.tag = 503;
-    [opCard addSubview:opLbl];
-
-    UISlider *opSlider = [[UISlider alloc] initWithFrame:CGRectMake(14.0f, 38.0f, cardW - 28.0f, 28.0f)];
-    opSlider.minimumValue = 0.35f;
-    opSlider.maximumValue = 1.0f;
-    opSlider.value = menuOpacity;
-    opSlider.minimumTrackTintColor = themeAccentColor();
-    opSlider.maximumTrackTintColor = themeSecondaryTextColor();
-    [opSlider addTarget:self action:@selector(opacityChanged:) forControlEvents:UIControlEventValueChanged];
-    [opCard addSubview:opSlider];
-
-    [self.contentScroll addSubview:opCard];
-    y += 88.0f;
-
-    self.contentScroll.contentSize = CGSizeMake(w, y + 10.0f);
-}
-
-- (void)buildInfoTab {
-    CGFloat w = self.contentScroll.bounds.size.width;
-    CGFloat cardW = w - 24.0f;
-    NSString *appVer = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"Unknown";
-    NSString *bundleId = [[NSBundle mainBundle] bundleIdentifier] ?: @"Unknown";
-
-    NSArray<NSString *> *rows = @[
-        [NSString stringWithFormat:@"iOS Version : %@", [[UIDevice currentDevice] systemVersion]],
-        [NSString stringWithFormat:@"Device Model : %@", [[UIDevice currentDevice] model]],
-        [NSString stringWithFormat:@"Bundle ID    : %@", bundleId],
-        [NSString stringWithFormat:@"App Version  : %@", appVer],
-        @"Mod Build    : Ultimate-6.0",
-        @"Author       : minhtruong ios"
-    ];
-
-    UIView *infoCard = [self makeBaseCard:CGRectMake(12.0f, 10.0f, cardW, rows.count * 28.0f + 20.0f)];
-    CGFloat y = 10.0f;
-    for (NSString *line in rows) {
-        UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectMake(12.0f, y, cardW - 24.0f, 24.0f)];
-        lbl.text = line;
-        lbl.textColor = themePrimaryTextColor();
-        lbl.font = [UIFont fontWithName:@"Menlo" size:11.5f] ?: [UIFont systemFontOfSize:11.5f];
-        [infoCard addSubview:lbl];
-        y += 28.0f;
-    }
-
-    [self.contentScroll addSubview:infoCard];
-    self.contentScroll.contentSize = CGSizeMake(w, CGRectGetMaxY(infoCard.frame) + 12.0f);
-}
-
-- (UIView *)makeBaseCard:(CGRect)frame {
-    UIView *card = [[UIView alloc] initWithFrame:frame];
-    card.backgroundColor = themeCardColor();
-    card.layer.cornerRadius = 12.0f;
-    card.layer.borderWidth = 1.0f;
-    card.layer.borderColor = themeCardBorderColor().CGColor;
-    card.clipsToBounds = YES;
-    return card;
-}
-
-- (UIView *)createToggleCard:(CGRect)frame title:(NSString *)title isOn:(BOOL)isOn tag:(NSInteger)tag {
-    UIView *card = [self makeBaseCard:frame];
-    UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectMake(14.0f, 0, frame.size.width - 78.0f, frame.size.height)];
-    lbl.text = title;
-    lbl.textColor = themePrimaryTextColor();
-    lbl.font = [UIFont boldSystemFontOfSize:13.5f];
-    [card addSubview:lbl];
-
-    UISwitch *sw = [[UISwitch alloc] initWithFrame:CGRectMake(frame.size.width - 63.0f, (frame.size.height - 31.0f) * 0.5f, 51.0f, 31.0f)];
-    sw.on = isOn;
-    sw.onTintColor = themeAccentColor();
-    sw.tag = tag;
-    [sw addTarget:self action:@selector(toggleState:) forControlEvents:UIControlEventValueChanged];
-    [card addSubview:sw];
-    return card;
-}
-
-- (void)toggleState:(UISwitch *)sender {
-    @try {
-        switch (sender.tag) {
-            case 1:   infiniteRevive = sender.isOn; break;
-            case 2:   instantWin = sender.isOn; break;
-            case 3:   maxHints = sender.isOn; break;
-            case 4:   maxCoins = sender.isOn; break;
-            case 5:   noAds = sender.isOn; break;
-            case 6:   autoClear = sender.isOn; break;
-            case 7:   unlockPremium = sender.isOn; break;
-            case 8:   unlockAllLevels = sender.isOn; break;
-            case 9:   autoWinAdventure = sender.isOn; break;
-            case 101:
-                rgbGlowText = sender.isOn;
-                [self updateTitleGlow];
-                break;
-            default: break;
-        }
-        saveConfig();
-    } @catch (__unused NSException *e) {}
-}
-
-- (void)scoreSliderChanged:(UISlider *)sender {
-    @try {
-        scoreMultiplier = roundf(sender.value);
-        if (scoreMultiplier < 1.0f) scoreMultiplier = 1.0f;
-        UILabel *lbl = (UILabel *)[self.contentScroll viewWithTag:501];
-        lbl.text = [NSString stringWithFormat:@"Score Multiplier: %.0fx", scoreMultiplier];
-        saveConfig();
-    } @catch (__unused NSException *e) {}
-}
-
-- (void)themeChanged:(UISegmentedControl *)sender {
-    @try {
-        NSInteger idx = sender.selectedSegmentIndex;
-        if (idx >= ModThemeGlass && idx <= ModThemeMinimalist) {
-            currentTheme = (ModThemeType)idx;
-            if (currentTheme == ModThemeGlass && menuOpacity > 0.85f) {
-                menuOpacity = 0.85f;
-            }
-            saveConfig();
-            [self applyThemeStyling];
-        }
-    } @catch (__unused NSException *e) {}
-}
-
-- (void)rgbSpeedChanged:(UISlider *)sender {
-    @try {
-        rgbWaveSpeed = sender.value;
-        UILabel *lbl = (UILabel *)[self.contentScroll viewWithTag:502];
-        lbl.text = [NSString stringWithFormat:@"RGB Wave Speed: %.1fs", rgbWaveSpeed];
-        [self updateTitleGlow];
-        saveConfig();
-    } @catch (__unused NSException *e) {}
-}
-
-- (void)opacityChanged:(UISlider *)sender {
-    @try {
-        menuOpacity = sender.value;
-        UILabel *lbl = (UILabel *)[self.contentScroll viewWithTag:503];
-        lbl.text = [NSString stringWithFormat:@"Menu Opacity: %d%%", (int)llround(menuOpacity * 100.0f)];
-        self.solidBg.backgroundColor = themeSurfaceColor();
-        saveConfig();
-    } @catch (__unused NSException *e) {}
-}
-
-- (void)animateIn {
-    self.alpha = 0.0f;
-    self.transform = CGAffineTransformMakeScale(0.88f, 0.88f);
-    [UIView animateWithDuration:0.22f
-                          delay:0.0f
-         usingSpringWithDamping:0.82f
-          initialSpringVelocity:0.6f
-                        options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionAllowUserInteraction
-                     animations:^{
-                         self.alpha = 1.0f;
-                         self.transform = CGAffineTransformIdentity;
-                     }
-                     completion:nil];
-}
-
-- (void)animateOutWithCompletion:(void (^)(void))completion {
-    [UIView animateWithDuration:0.16f
-                          delay:0.0f
-                        options:UIViewAnimationOptionCurveEaseIn | UIViewAnimationOptionAllowUserInteraction
-                     animations:^{
-                         self.alpha = 0.0f;
-                         self.transform = CGAffineTransformMakeScale(0.90f, 0.90f);
-                     }
-                     completion:^(__unused BOOL finished) {
-                         if (completion) completion();
-                     }];
-}
-
-@end
-
-// ============================================================
-// AURORA TRIGGER ("minhtruong ios") ON PRIMARY WINDOW
-// ============================================================
-static const NSInteger kTagAuroraTrigger = 88410;
-static const NSInteger kTagProMenuView    = 88411;
-
-@interface AuroraTriggerView : UIView
-@property (nonatomic, strong) CATextLayer *textLayer;
-@property (nonatomic, strong) CAGradientLayer *gradientLayer;
-- (void)applyAuroraAppearance;
-@end
-
-@implementation AuroraTriggerView
-
-- (instancetype)initWithFrame:(CGRect)frame {
-    self = [super initWithFrame:frame];
-    if (self) {
-        self.backgroundColor = [UIColor clearColor];
-        self.userInteractionEnabled = YES;
-        self.tag = kTagAuroraTrigger;
-
-        self.textLayer = [CATextLayer layer];
-        self.textLayer.frame = self.bounds;
-        self.textLayer.string = @"minhtruong ios";
-        self.textLayer.fontSize = 20.0f;
-        self.textLayer.alignmentMode = kCAAlignmentCenter;
-        self.textLayer.contentsScale = [UIScreen mainScreen].scale;
-
-        UIFont *font = [UIFont fontWithName:@"SFProRounded-Bold" size:20.0f] ?: [UIFont boldSystemFontOfSize:20.0f];
-        CGFontRef fontRef = CGFontCreateWithFontName((__bridge CFStringRef)font.fontName);
-        if (fontRef) {
-            self.textLayer.font = fontRef;
-            CGFontRelease(fontRef);
-        }
-
-        self.gradientLayer = [CAGradientLayer layer];
-        self.gradientLayer.frame = self.bounds;
-        self.gradientLayer.startPoint = CGPointMake(0.0f, 0.5f);
-        self.gradientLayer.endPoint = CGPointMake(1.0f, 0.5f);
-        self.gradientLayer.colors = @[
-            (id)[UIColor cyanColor].CGColor,
-            (id)[UIColor purpleColor].CGColor,
-            (id)[UIColor colorWithRed:0.1f green:0.5f blue:1.0f alpha:1.0f].CGColor,
-            (id)[UIColor magentaColor].CGColor,
-            (id)[UIColor greenColor].CGColor,
-            (id)[UIColor cyanColor].CGColor
-        ];
-        self.gradientLayer.locations = @[@0.0, @0.2, @0.4, @0.6, @0.8, @1.0];
-        self.textLayer.mask = self.gradientLayer;
-
-        [self.layer addSublayer:self.textLayer];
-        [self applyAuroraAppearance];
-    }
-    return self;
-}
-
-- (void)applyAuroraAppearance {
-    [self.gradientLayer removeAnimationForKey:@"auroraWave"];
-    if (rgbGlowText) {
-        self.textLayer.shadowColor = [UIColor whiteColor].CGColor;
-        self.textLayer.shadowRadius = 10.0f;
-        self.textLayer.shadowOpacity = 0.85f;
-        self.textLayer.shadowOffset = CGSizeZero;
-
-        CABasicAnimation *wave = [CABasicAnimation animationWithKeyPath:@"locations"];
-        wave.fromValue = @[@0.0, @0.2, @0.4, @0.6, @0.8, @1.0];
-        wave.toValue = @[@-0.5, @-0.3, @-0.1, @0.1, @0.3, @0.5];
-        wave.duration = MAX(0.25f, rgbWaveSpeed);
-        wave.repeatCount = HUGE_VALF;
-        [self.gradientLayer addAnimation:wave forKey:@"auroraWave"];
-    } else {
-        self.textLayer.shadowColor = [UIColor clearColor].CGColor;
-        self.textLayer.shadowOpacity = 0.0f;
-        self.textLayer.shadowRadius = 0.0f;
-        self.gradientLayer.locations = @[@0.0, @0.2, @0.4, @0.6, @0.8, @1.0];
-    }
-}
-
-@end
-
-static UIWindow *primaryHostWindow(void) {
-    UIApplication *app = [UIApplication sharedApplication];
-    if (!app) return nil;
-    return app.windows.firstObject;
-}
-
-static void toggleProMenuOnHostWindow(void) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        @try {
-            UIWindow *win = primaryHostWindow();
-            if (!win) return;
-
-            ProMenuView *existing = (ProMenuView *)[win viewWithTag:kTagProMenuView];
-            if (existing) {
-                existing.userInteractionEnabled = NO;
-                [existing animateOutWithCompletion:^{
-                    [existing removeFromSuperview];
-                }];
-                return;
-            }
-
-            CGFloat menuW = MIN(324.0f, win.bounds.size.width - 20.0f);
-            CGFloat menuH = MIN(540.0f, win.bounds.size.height - 110.0f);
-            CGFloat originX = (win.bounds.size.width - menuW) * 0.5f;
-            CGFloat originY = (win.bounds.size.height - menuH) * 0.5f - 10.0f;
-            if (originY < 24.0f) originY = 24.0f;
-
-            ProMenuView *menu = [[ProMenuView alloc] initWithFrame:CGRectMake(originX, originY, menuW, menuH)];
-            menu.tag = kTagProMenuView;
-            [win addSubview:menu];
-            [menu animateIn];
-        } @catch (__unused NSException *e) {}
-    });
-}
-
-@interface UIApplication (MTMenuBridge)
-- (void)mt_toggleMenuAction;
-@end
-
-@implementation UIApplication (MTMenuBridge)
-- (void)mt_toggleMenuAction {
-    toggleProMenuOnHostWindow();
-}
-@end
-
-static void ensureAuroraTriggerAttached(void) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        @try {
-            UIWindow *win = primaryHostWindow();
-            if (!win) return;
-
-            CGFloat screenW = win.bounds.size.width;
-            CGFloat screenH = win.bounds.size.height;
-            CGFloat bottomInset = 0.0f;
-            if (@available(iOS 11.0, *)) {
-                bottomInset = win.safeAreaInsets.bottom;
-            }
-
-            CGFloat triggerW = MIN(220.0f, screenW - 24.0f);
-            CGFloat triggerH = 34.0f;
-            CGFloat triggerX = (screenW - triggerW) * 0.5f;
-            CGFloat triggerY = screenH - triggerH - MAX(bottomInset, 12.0f) - 4.0f;
-            CGRect targetFrame = CGRectMake(triggerX, triggerY, triggerW, triggerH);
-
-            AuroraTriggerView *existing = (AuroraTriggerView *)[win viewWithTag:kTagAuroraTrigger];
-            if (existing) {
-                if (existing.superview != win) {
-                    [existing removeFromSuperview];
-                    [win addSubview:existing];
-                }
-                existing.frame = targetFrame;
-                existing.textLayer.frame = existing.bounds;
-                existing.gradientLayer.frame = existing.bounds;
-                [win bringSubviewToFront:existing];
-                [existing applyAuroraAppearance];
-                return;
-            }
-
-            AuroraTriggerView *trigger = [[AuroraTriggerView alloc] initWithFrame:targetFrame];
-            UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:[UIApplication sharedApplication] action:@selector(mt_toggleMenuAction)];
-            tap.cancelsTouchesInView = NO;
-            [trigger addGestureRecognizer:tap];
-
-            [win addSubview:trigger];
-            [win bringSubviewToFront:trigger];
-        } @catch (__unused NSException *e) {}
-    });
-}
-
-// ============================================================
-// GAMEPLAY & NSUSERDEFAULTS HOOKS (CLASSIC & ADVENTURE)
-// ============================================================
-static void triggerGameplayActionsIfNeeded(id target) {
-    @try {
-        if (!target || (!instantWin && !autoClear && !autoWinAdventure)) return;
-
-        if (autoClear || instantWin) {
-            NSArray<NSString *> *clearSelectors = @[
-                @"clearAllRows", @"clearFullLines", @"clearBoard", @"clearGrid",
-                @"checkLinesToClear", @"removeCompletedLines"
-            ];
-            for (NSString *selName in clearSelectors) {
-                SEL sel = NSSelectorFromString(selName);
-                if ([target respondsToSelector:sel]) {
-                    ((void (*)(id, SEL))objc_msgSend)(target, sel);
-                }
-            }
-        }
-
-        if (instantWin || autoWinAdventure) {
-            NSArray<NSString *> *winSelectors = @[
-                @"forceWin", @"triggerWin", @"completeLevel", @"winLevel",
-                @"completeAdventureLevel", @"winAdventure", @"showVictory",
-                @"onLevelClear", @"onStageComplete", @"handleLevelWin", @"openWinScreen"
-            ];
-            for (NSString *selName in winSelectors) {
-                SEL sel = NSSelectorFromString(selName);
-                if ([target respondsToSelector:sel]) {
-                    ((void (*)(id, SEL))objc_msgSend)(target, sel);
-                    break;
-                }
-            }
-        }
-    } @catch (__unused NSException *e) {}
-}
-
-// NSUserDefaults hooks
-static NSInteger (*orig_UD_integerForKey)(id, SEL, NSString *);
-static NSInteger hooked_UD_integerForKey(id self, SEL _cmd, NSString *defaultName) {
-    @try {
-        if ([defaultName isKindOfClass:[NSString class]]) {
-            if (unlockAllLevels && isAdventureLevelKey(defaultName)) {
-                return adventureUnlockValue();
-            }
-            if (maxCoins && isCoinKey(defaultName)) {
-                return clampedMaxCheatValue();
-            }
-            if (maxHints && isHintKey(defaultName)) {
-                return clampedMaxCheatValue();
-            }
-            if (infiniteRevive && isReviveKey(defaultName)) {
-                return clampedMaxCheatValue();
-            }
-            if ((noAds || unlockPremium) && isAdOrPremiumKey(defaultName)) {
-                return 1;
-            }
-        }
-        return orig_UD_integerForKey ? orig_UD_integerForKey(self, _cmd, defaultName) : 0;
-    } @catch (__unused NSException *e) {
-        return orig_UD_integerForKey ? orig_UD_integerForKey(self, _cmd, defaultName) : 0;
-    }
-}
-
-static BOOL (*orig_UD_boolForKey)(id, SEL, NSString *);
-static BOOL hooked_UD_boolForKey(id self, SEL _cmd, NSString *defaultName) {
-    @try {
-        if ([defaultName isKindOfClass:[NSString class]]) {
-            if ((noAds || unlockPremium) && isAdOrPremiumKey(defaultName)) {
-                return YES;
-            }
-            if (infiniteRevive && isReviveKey(defaultName)) {
-                return YES;
-            }
-            if (unlockAllLevels && isAdventureLevelKey(defaultName)) {
-                return YES;
-            }
-        }
-        return orig_UD_boolForKey ? orig_UD_boolForKey(self, _cmd, defaultName) : NO;
-    } @catch (__unused NSException *e) {
-        return orig_UD_boolForKey ? orig_UD_boolForKey(self, _cmd, defaultName) : NO;
-    }
-}
-
-static id (*orig_UD_objectForKey)(id, SEL, NSString *);
-static id hooked_UD_objectForKey(id self, SEL _cmd, NSString *defaultName) {
-    @try {
-        if ([defaultName isKindOfClass:[NSString class]]) {
-            if (unlockAllLevels && isAdventureLevelKey(defaultName)) {
-                return @(adventureUnlockValue());
-            }
-            if (maxCoins && isCoinKey(defaultName)) {
-                return @(clampedMaxCheatValue());
-            }
-            if (maxHints && isHintKey(defaultName)) {
-                return @(clampedMaxCheatValue());
-            }
-            if (infiniteRevive && isReviveKey(defaultName)) {
-                return @(clampedMaxCheatValue());
-            }
-            if ((noAds || unlockPremium) && isAdOrPremiumKey(defaultName)) {
-                return @YES;
-            }
-        }
-        return orig_UD_objectForKey ? orig_UD_objectForKey(self, _cmd, defaultName) : nil;
-    } @catch (__unused NSException *e) {
-        return orig_UD_objectForKey ? orig_UD_objectForKey(self, _cmd, defaultName) : nil;
-    }
-}
-
-static void (*orig_UD_setInteger_forKey)(id, SEL, NSInteger, NSString *);
-static void hooked_UD_setInteger_forKey(id self, SEL _cmd, NSInteger value, NSString *defaultName) {
-    @try {
-        if (!orig_UD_setInteger_forKey) return;
-
-        if (![defaultName isKindOfClass:[NSString class]]) {
-            orig_UD_setInteger_forKey(self, _cmd, value, defaultName);
-            return;
-        }
-
-        if (unlockAllLevels && isAdventureLevelKey(defaultName)) {
-            NSInteger targetVal = MAX(value, adventureUnlockValue());
-            orig_UD_setInteger_forKey(self, _cmd, targetVal, defaultName);
-            return;
-        }
-        if (maxCoins && isCoinKey(defaultName)) {
-            orig_UD_setInteger_forKey(self, _cmd, clampedMaxCheatValue(), defaultName);
-            return;
-        }
-        if (maxHints && isHintKey(defaultName)) {
-            orig_UD_setInteger_forKey(self, _cmd, clampedMaxCheatValue(), defaultName);
-            return;
-        }
-        if (infiniteRevive && isReviveKey(defaultName)) {
-            orig_UD_setInteger_forKey(self, _cmd, clampedMaxCheatValue(), defaultName);
-            return;
-        }
-
-        if (scoreMultiplier > 1.0f && isScoreKey(defaultName)) {
-            NSString *shadowKey = [kScoreKeyPrefix stringByAppendingString:defaultName];
-            NSInteger multiplied = applyScoreMultiplierInternal((NSUserDefaults *)self, defaultName, value);
-            orig_UD_setInteger_forKey(self, _cmd, value, shadowKey);
-            orig_UD_setInteger_forKey(self, _cmd, multiplied, defaultName);
-            return;
-        }
-
-        orig_UD_setInteger_forKey(self, _cmd, value, defaultName);
-    } @catch (__unused NSException *e) {
-        if (orig_UD_setInteger_forKey) {
-            orig_UD_setInteger_forKey(self, _cmd, value, defaultName);
-        }
-    }
-}
-
-static void (*orig_UD_setBool_forKey)(id, SEL, BOOL, NSString *);
-static void hooked_UD_setBool_forKey(id self, SEL _cmd, BOOL value, NSString *defaultName) {
-    @try {
-        if (!orig_UD_setBool_forKey) return;
-
-        if ([defaultName isKindOfClass:[NSString class]]) {
-            if ((noAds || unlockPremium) && isAdOrPremiumKey(defaultName)) {
-                orig_UD_setBool_forKey(self, _cmd, YES, defaultName);
-                return;
-            }
-            if (infiniteRevive && isReviveKey(defaultName)) {
-                orig_UD_setBool_forKey(self, _cmd, YES, defaultName);
-                return;
-            }
-            if (unlockAllLevels && isAdventureLevelKey(defaultName)) {
-                orig_UD_setBool_forKey(self, _cmd, YES, defaultName);
-                return;
-            }
-        }
-        orig_UD_setBool_forKey(self, _cmd, value, defaultName);
-    } @catch (__unused NSException *e) {
-        if (orig_UD_setBool_forKey) {
-            orig_UD_setBool_forKey(self, _cmd, value, defaultName);
-        }
-    }
-}
-
-// UIViewController hooks
-static void (*orig_VC_viewDidAppear)(id, SEL, BOOL);
-static void hooked_VC_viewDidAppear(id self, SEL _cmd, BOOL animated) {
-    @try {
-        if (orig_VC_viewDidAppear) {
-            orig_VC_viewDidAppear(self, _cmd, animated);
-        }
-        ensureAuroraTriggerAttached();
-        triggerGameplayActionsIfNeeded(self);
-    } @catch (__unused NSException *e) {}
-}
-
-static void (*orig_VC_viewDidLayoutSubviews)(id, SEL);
-static void hooked_VC_viewDidLayoutSubviews(id self, SEL _cmd) {
-    @try {
-        if (orig_VC_viewDidLayoutSubviews) {
-            orig_VC_viewDidLayoutSubviews(self, _cmd);
-        }
-        ensureAuroraTriggerAttached();
-    } @catch (__unused NSException *e) {}
-}
-
-// GameManager & LevelManager hooks
-static void (*orig_Game_addScore)(id, SEL, NSInteger);
-static void hooked_Game_addScore(id self, SEL _cmd, NSInteger delta) {
-    @try {
-        NSInteger outDelta = delta;
-        if (scoreMultiplier > 1.0f && delta > 0) {
-            double scaled = (double)delta * (double)scoreMultiplier;
-            outDelta = (scaled > (double)NSIntegerMax) ? NSIntegerMax : (NSInteger)llround(scaled);
-        }
-        if (orig_Game_addScore) {
-            orig_Game_addScore(self, _cmd, outDelta);
-        }
-        triggerGameplayActionsIfNeeded(self);
-    } @catch (__unused NSException *e) {}
-}
-
-static BOOL (*orig_Game_canRevive)(id, SEL);
-static BOOL hooked_Game_canRevive(id self, SEL _cmd) {
-    @try {
-        if (infiniteRevive) return YES;
-        return orig_Game_canRevive ? orig_Game_canRevive(self, _cmd) : NO;
-    } @catch (__unused NSException *e) {
-        return infiniteRevive ? YES : NO;
-    }
-}
-
-static void (*orig_Adventure_startLevel)(id, SEL, NSInteger);
-static void hooked_Adventure_startLevel(id self, SEL _cmd, NSInteger levelId) {
-    @try {
-        if (orig_Adventure_startLevel) {
-            orig_Adventure_startLevel(self, _cmd, levelId);
-        }
-        if (autoWinAdventure) {
-            triggerGameplayActionsIfNeeded(self);
-        }
-    } @catch (__unused NSException *e) {}
-}
-
-static void (*orig_Adventure_loadLevel)(id, SEL, id);
-static void hooked_Adventure_loadLevel(id self, SEL _cmd, id levelArg) {
-    @try {
-        if (orig_Adventure_loadLevel) {
-            orig_Adventure_loadLevel(self, _cmd, levelArg);
-        }
-        if (autoWinAdventure) {
-            triggerGameplayActionsIfNeeded(self);
-        }
-    } @catch (__unused NSException *e) {}
-}
-
-static void hookInstanceMethodIfExists(Class cls, SEL sel, IMP replacement, IMP *originalOut) {
-    @try {
-        if (!cls || !sel || !replacement) return;
-        Method m = class_getInstanceMethod(cls, sel);
-        if (!m) return;
-        if (originalOut && *originalOut == NULL) {
-            *originalOut = method_getImplementation(m);
-        }
-        method_setImplementation(m, replacement);
-    } @catch (__unused NSException *e) {}
-}
-
-static void installRuntimeHooks(void) {
-    @try {
-        Class udClass = NSClassFromString(@"NSUserDefaults");
-        if (udClass) {
-            hookInstanceMethodIfExists(udClass, @selector(integerForKey:), (IMP)hooked_UD_integerForKey, (IMP *)&orig_UD_integerForKey);
-            hookInstanceMethodIfExists(udClass, @selector(boolForKey:), (IMP)hooked_UD_boolForKey, (IMP *)&orig_UD_boolForKey);
-            hookInstanceMethodIfExists(udClass, @selector(objectForKey:), (IMP)hooked_UD_objectForKey, (IMP *)&orig_UD_objectForKey);
-            hookInstanceMethodIfExists(udClass, @selector(setInteger:forKey:), (IMP)hooked_UD_setInteger_forKey, (IMP *)&orig_UD_setInteger_forKey);
-            hookInstanceMethodIfExists(udClass, @selector(setBool:forKey:), (IMP)hooked_UD_setBool_forKey, (IMP *)&orig_UD_setBool_forKey);
-        }
-
-        Class vcClass = NSClassFromString(@"UIViewController");
-        if (vcClass) {
-            hookInstanceMethodIfExists(vcClass, @selector(viewDidAppear:), (IMP)hooked_VC_viewDidAppear, (IMP *)&orig_VC_viewDidAppear);
-            hookInstanceMethodIfExists(vcClass, @selector(viewDidLayoutSubviews), (IMP)hooked_VC_viewDidLayoutSubviews, (IMP *)&orig_VC_viewDidLayoutSubviews);
-        }
-
-        NSArray<NSString *> *managerClasses = @[
-            @"GameManager", @"LevelManager", @"AdventureManager", @"GameController",
-            @"BlockPuzzleController", @"GameplayController"
-        ];
-        for (NSString *clsName in managerClasses) {
-            Class gameCls = NSClassFromString(clsName);
-            if (!gameCls) continue;
-
-            if (class_getInstanceMethod(gameCls, @selector(addScore:))) {
-                hookInstanceMethodIfExists(gameCls, @selector(addScore:), (IMP)hooked_Game_addScore, (IMP *)&orig_Game_addScore);
-            }
-            if (class_getInstanceMethod(gameCls, @selector(canRevive))) {
-                hookInstanceMethodIfExists(gameCls, @selector(canRevive), (IMP)hooked_Game_canRevive, (IMP *)&orig_Game_canRevive);
-            }
-            if (class_getInstanceMethod(gameCls, @selector(startLevel:))) {
-                hookInstanceMethodIfExists(gameCls, @selector(startLevel:), (IMP)hooked_Adventure_startLevel, (IMP *)&orig_Adventure_startLevel);
-            }
-            if (class_getInstanceMethod(gameCls, @selector(loadLevel:))) {
-                hookInstanceMethodIfExists(gameCls, @selector(loadLevel:), (IMP)hooked_Adventure_loadLevel, (IMP *)&orig_Adventure_loadLevel);
-            }
-        }
-    } @catch (__unused NSException *e) {}
-}
-
-__attribute__((constructor))
-static void mt_tweak_init(void) {
-    @try {
-        loadConfig();
-        installRuntimeHooks();
-        ensureAuroraTriggerAttached();
-        startBackgroundMemoryScannerThread();
-    } @catch (__unused NSException *e) {}
-}
+    UIView *themeCard = [self makeBaseCard:CGRectMake(12.0f, y, cardW, 82
