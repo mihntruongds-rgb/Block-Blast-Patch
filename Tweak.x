@@ -23,8 +23,9 @@ typedef NS_ENUM(NSInteger, TargetAppMode) {
 };
 
 static TargetAppMode detectedAppMode = TargetAppGeneric;
+static BOOL isBundleSupported = NO;
 
-// Block Blast states (adjusted for Block Puzzle)
+// Block Blast states (UserDefaults-backed; RAM scanner permanently disabled)
 static bool infiniteRevive = false;
 static bool maxHints = false;
 static bool maxCoins = false;
@@ -32,13 +33,14 @@ static bool noAds = false;
 static bool unlockPremium = false;
 static bool unlockAllLevels = false;
 static bool autoWinAdventure = false;
-static bool memoryScannerEnabled = false;
+static const bool memoryScannerEnabled = false;
 static float scoreMultiplier = 1.0f;
 
 // Shopee states
 static bool fakeDeviceEnabled = true;
 static bool antiJailbreakEnabled = true;
 static bool voucherSniperEnabled = false;
+static bool spoofDeviceInfoEnabled = false;
 
 // UI & RGB states
 static ModThemeType currentTheme = ModThemeGlass;
@@ -46,49 +48,53 @@ static bool rgbGlowText = true;
 static float rgbWaveSpeed = 3.0f;
 static float menuOpacity = 0.85f;
 
-static NSString *const kKeyRevive           = @"mt_ud_bb_revive_v1";
-static NSString *const kKeyHints            = @"mt_ud_bb_hints_v1";
-static NSString *const kKeyCoins            = @"mt_ud_bb_coins_v1";
-static NSString *const kKeyNoAds            = @"mt_ud_bb_noads_v1";
-static NSString *const kKeyPremium          = @"mt_ud_bb_premium_v1";
-static NSString *const kKeyUnlockLevels     = @"mt_ud_bb_unlock_levels_v1";
-static NSString *const kKeyAutoWinAdventure = @"mt_ud_bb_autowin_adv_v1";
-static NSString *const kKeyMemScanner       = @"mt_ud_bb_mem_scanner_v1";
-static NSString *const kKeyScoreMult        = @"mt_ud_bb_score_mult_v1";
+static NSString *const kKeyRevive           = @"mt_ud_bb_revive_v2";
+static NSString *const kKeyHints            = @"mt_ud_bb_hints_v2";
+static NSString *const kKeyCoins            = @"mt_ud_bb_coins_v2";
+static NSString *const kKeyNoAds            = @"mt_ud_bb_noads_v2";
+static NSString *const kKeyPremium          = @"mt_ud_bb_premium_v2";
+static NSString *const kKeyUnlockLevels     = @"mt_ud_bb_unlock_levels_v2";
+static NSString *const kKeyAutoWinAdventure = @"mt_ud_bb_autowin_adv_v2";
+static NSString *const kKeyScoreMult        = @"mt_ud_bb_score_mult_v2";
 
-static NSString *const kKeyFakeDevice       = @"mt_ud_sp_fake_device_v1";
-static NSString *const kKeyAntiJB           = @"mt_ud_sp_anti_jb_v1";
-static NSString *const kKeyVoucherSniper    = @"mt_ud_sp_voucher_sniper_v1";
+static NSString *const kKeyFakeDevice       = @"mt_ud_sp_fake_device_v2";
+static NSString *const kKeyAntiJB           = @"mt_ud_sp_anti_jb_v2";
+static NSString *const kKeyVoucherSniper    = @"mt_ud_sp_voucher_sniper_v2";
+static NSString *const kKeySpoofDeviceInfo  = @"mt_ud_sp_spoof_device_v2";
 
-static NSString *const kKeyTheme            = @"mt_ud_theme_v1";
-static NSString *const kKeyRgbGlow          = @"mt_ud_rgb_glow_v1";
-static NSString *const kKeyRgbSpeed         = @"mt_ud_rgb_speed_v1";
-static NSString *const kKeyOpacity          = @"mt_ud_opacity_v1";
+static NSString *const kKeyTheme            = @"mt_ud_theme_v2";
+static NSString *const kKeyRgbGlow          = @"mt_ud_rgb_glow_v2";
+static NSString *const kKeyRgbSpeed         = @"mt_ud_rgb_speed_v2";
+static NSString *const kKeyOpacity          = @"mt_ud_opacity_v2";
 
 static NSString *const kScoreKeyPrefix      = @"mt_ud_raw_score_";
 
-static void startBackgroundMemoryScannerThread(void);
-static void triggerBlockBlastForceWin(id target);
-static void triggerBlockBlastClearBoard(id target);
 static void triggerShopeeClaim80kVoucher(void);
+static void triggerShopeeSpoofDeviceInfo(void);
+static void triggerBlockBlastResetLevelProgress(void);
 
 static void detectTargetApplication(void) {
     @try {
         NSString *bid = [[NSBundle mainBundle] bundleIdentifier];
         if (![bid isKindOfClass:[NSString class]] || bid.length == 0) {
             detectedAppMode = TargetAppGeneric;
+            isBundleSupported = NO;
             return;
         }
         NSString *lower = bid.lowercaseString;
-        if ([lower containsString:@"blockpuzzle"]) {
+        if ([bid isEqualToString:@"com.blockpuzzle.us.ios"] || [lower containsString:@"blockpuzzle"]) {
             detectedAppMode = TargetAppBlockBlast;
-        } else if ([lower containsString:@"shopee"]) {
+            isBundleSupported = [bid isEqualToString:@"com.blockpuzzle.us.ios"];
+        } else if ([bid isEqualToString:@"com.beeasy.shopee.vn"] || [lower containsString:@"shopee"]) {
             detectedAppMode = TargetAppShopee;
+            isBundleSupported = [bid isEqualToString:@"com.beeasy.shopee.vn"];
         } else {
             detectedAppMode = TargetAppGeneric;
+            isBundleSupported = NO;
         }
     } @catch (__unused NSException *e) {
         detectedAppMode = TargetAppGeneric;
+        isBundleSupported = NO;
     }
 }
 
@@ -104,18 +110,17 @@ static void loadConfig(void) {
         unlockPremium = [d boolForKey:kKeyPremium];
         unlockAllLevels = [d boolForKey:kKeyUnlockLevels];
         autoWinAdventure = [d boolForKey:kKeyAutoWinAdventure];
-        memoryScannerEnabled = [d boolForKey:kKeyMemScanner];
 
         fakeDeviceEnabled = [d objectForKey:kKeyFakeDevice] ? [d boolForKey:kKeyFakeDevice] : YES;
         antiJailbreakEnabled = [d objectForKey:kKeyAntiJB] ? [d boolForKey:kKeyAntiJB] : YES;
         voucherSniperEnabled = [d boolForKey:kKeyVoucherSniper];
+        spoofDeviceInfoEnabled = [d boolForKey:kKeySpoofDeviceInfo];
 
         if ([d objectForKey:kKeyScoreMult]) {
             scoreMultiplier = [d floatForKey:kKeyScoreMult];
         } else {
             scoreMultiplier = 1.0f;
         }
-        // Crash fix: limit to max 100.0f; reset to 1.0f on launch if higher
         if (scoreMultiplier < 1.0f || scoreMultiplier > 100.0f || isnan(scoreMultiplier) || isinf(scoreMultiplier)) {
             scoreMultiplier = 1.0f;
             [d setFloat:scoreMultiplier forKey:kKeyScoreMult];
@@ -167,12 +172,12 @@ static void saveConfig(void) {
         [d setBool:unlockPremium forKey:kKeyPremium];
         [d setBool:unlockAllLevels forKey:kKeyUnlockLevels];
         [d setBool:autoWinAdventure forKey:kKeyAutoWinAdventure];
-        [d setBool:memoryScannerEnabled forKey:kKeyMemScanner];
         [d setFloat:scoreMultiplier forKey:kKeyScoreMult];
 
         [d setBool:fakeDeviceEnabled forKey:kKeyFakeDevice];
         [d setBool:antiJailbreakEnabled forKey:kKeyAntiJB];
         [d setBool:voucherSniperEnabled forKey:kKeyVoucherSniper];
+        [d setBool:spoofDeviceInfoEnabled forKey:kKeySpoofDeviceInfo];
 
         [d setInteger:(NSInteger)currentTheme forKey:kKeyTheme];
         [d setBool:rgbGlowText forKey:kKeyRgbGlow];
@@ -191,12 +196,12 @@ static void resetConfigToDefaults(void) {
         unlockPremium = false;
         unlockAllLevels = false;
         autoWinAdventure = false;
-        memoryScannerEnabled = false;
         scoreMultiplier = 1.0f;
 
         fakeDeviceEnabled = true;
         antiJailbreakEnabled = true;
         voucherSniperEnabled = false;
+        spoofDeviceInfoEnabled = false;
 
         currentTheme = ModThemeGlass;
         rgbGlowText = true;
@@ -439,6 +444,24 @@ static void purgeShopeeRiskKeysFromDefaults(NSUserDefaults *defaults) {
                 [defaults removeObjectForKey:key];
             }
         }
+        [defaults synchronize];
+    } @catch (__unused NSException *e) {}
+}
+
+static void triggerBlockBlastResetLevelProgress(void) {
+    @try {
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        if (!defaults) return;
+        NSDictionary<NSString *, id> *dict = [defaults dictionaryRepresentation];
+        if (![dict isKindOfClass:[NSDictionary class]]) return;
+
+        for (NSString *key in dict.allKeys) {
+            if ([key hasPrefix:@"mt_ud_"]) continue;
+            if (isAdventureLevelKey(key)) {
+                [defaults removeObjectForKey:key];
+            }
+        }
+        [defaults synchronize];
     } @catch (__unused NSException *e) {}
 }
 
@@ -488,136 +511,7 @@ static NSInteger applyScoreMultiplierInternal(NSUserDefaults *defaults, NSString
 }
 
 // ============================================================
-// BACKGROUND RAM SCANNER (Start/Stop Controlled by Toggle)
-// ============================================================
-static volatile BOOL isMemoryScannerRunning = NO;
-static volatile uint64_t memoryScannerEpoch = 0;
-
-static void scanAndScaleReadableWritableInt32Regions(uint64_t epoch) {
-    @try {
-        if (detectedAppMode != TargetAppBlockBlast) return;
-        if (!memoryScannerEnabled || epoch != memoryScannerEpoch) return;
-        if (scoreMultiplier <= 1.0f || scoreMultiplier > 100.0f) return;
-
-        vm_map_t selfTask = mach_task_self();
-        if (selfTask == MACH_PORT_NULL) return;
-
-        vm_address_t address = 0;
-        vm_size_t regionSize = 0;
-        natural_t depth = 0;
-
-        while (true) {
-            if (!memoryScannerEnabled || epoch != memoryScannerEpoch) return;
-
-            vm_region_submap_info_data_64_t info;
-            mach_msg_type_number_t infoCount = VM_REGION_SUBMAP_INFO_COUNT_64;
-
-            kern_return_t kr = vm_region_recurse_64(
-                selfTask,
-                &address,
-                &regionSize,
-                &depth,
-                (vm_region_recurse_info_t)&info,
-                &infoCount
-            );
-            if (kr != KERN_SUCCESS) {
-                break;
-            }
-
-            if (info.is_submap) {
-                depth++;
-                continue;
-            }
-
-            BOOL readableWritable = ((info.protection & VM_PROT_READ) != 0) &&
-                                    ((info.protection & VM_PROT_WRITE) != 0);
-            BOOL safeRegionSize = (regionSize > 0) && (regionSize <= (16ULL * 1024ULL * 1024ULL));
-
-            if (readableWritable && safeRegionSize) {
-                vm_offset_t mappedData = 0;
-                mach_msg_type_number_t dataCount = 0;
-
-                kern_return_t rkr = vm_read(
-                    selfTask,
-                    address,
-                    regionSize,
-                    &mappedData,
-                    &dataCount
-                );
-
-                if (rkr == KERN_SUCCESS && mappedData != 0 && dataCount >= sizeof(int32_t)) {
-                    @try {
-                        const int32_t *values = (const int32_t *)(uintptr_t)mappedData;
-                        size_t count = (size_t)dataCount / sizeof(int32_t);
-
-                        for (size_t idx = 0; idx < count; idx++) {
-                            if (!memoryScannerEnabled || epoch != memoryScannerEpoch) break;
-                            int32_t val = values[idx];
-                            if (val >= 10 && val <= 999999) {
-                                double scaled = (double)val * (double)scoreMultiplier;
-                                if (scaled > (double)INT32_MAX) {
-                                    scaled = (double)INT32_MAX;
-                                }
-                                int32_t newVal = (int32_t)llround(scaled);
-                                if (newVal > val) {
-                                    vm_address_t targetAddr = address + (vm_address_t)(idx * sizeof(int32_t));
-                                    vm_write(
-                                        selfTask,
-                                        targetAddr,
-                                        (vm_offset_t)&newVal,
-                                        (mach_msg_type_number_t)sizeof(int32_t)
-                                    );
-                                }
-                            }
-                        }
-                    } @catch (__unused NSException *innerEx) {}
-
-                    vm_deallocate(selfTask, mappedData, (vm_size_t)dataCount);
-                }
-            }
-
-            address += regionSize;
-            if (address == 0) {
-                break;
-            }
-        }
-    } @catch (__unused NSException *e) {}
-}
-
-static void startBackgroundMemoryScannerThread(void) {
-    @try {
-        if (detectedAppMode != TargetAppBlockBlast) return;
-        memoryScannerEpoch++;
-        uint64_t currentEpoch = memoryScannerEpoch;
-        if (isMemoryScannerRunning) return;
-        isMemoryScannerRunning = YES;
-
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-            while (memoryScannerEnabled && currentEpoch == memoryScannerEpoch) {
-                @try {
-                    if (detectedAppMode == TargetAppBlockBlast && memoryScannerEnabled && scoreMultiplier > 1.0f) {
-                        scanAndScaleReadableWritableInt32Regions(currentEpoch);
-                    }
-                } @catch (__unused NSException *loopEx) {}
-                [NSThread sleepForTimeInterval:1.5];
-            }
-            isMemoryScannerRunning = NO;
-        });
-    } @catch (__unused NSException *e) {
-        isMemoryScannerRunning = NO;
-    }
-}
-
-static void stopBackgroundMemoryScannerThread(void) {
-    @try {
-        memoryScannerEnabled = false;
-        memoryScannerEpoch++;
-        isMemoryScannerRunning = NO;
-    } @catch (__unused NSException *e) {}
-}
-
-// ============================================================
-// NEW UI COMPONENT: MenuActionButton (Clickable Card, Scale Down)
+// UI COMPONENT: MenuActionButton (Clickable Card, Scale Down)
 // ============================================================
 @interface MenuActionButton : UIView
 @property (nonatomic, strong) UILabel *titleLabel;
@@ -665,7 +559,7 @@ static void stopBackgroundMemoryScannerThread(void) {
         self.layer.borderWidth = 1.2f;
         self.layer.borderColor = borderColor.CGColor;
 
-        CGFloat badgeW = (badge.length > 0) ? 66.0f : 0.0f;
+        CGFloat badgeW = (badge.length > 0) ? 68.0f : 0.0f;
 
         self.titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(14.0f, 0.0f, frame.size.width - 28.0f - badgeW, frame.size.height)];
         self.titleLabel.text = title;
@@ -736,7 +630,52 @@ static void stopBackgroundMemoryScannerThread(void) {
 @end
 
 // ============================================================
-// MENU VIEW (Mask/Shape Expand + Simultaneous Fade, No Springs)
+// UI COMPONENT: AppStatusCard (SUPPORTED / UNSUPPORTED Badge)
+// ============================================================
+@interface AppStatusCard : UIView
+@property (nonatomic, strong) UILabel *titleLabel;
+@property (nonatomic, strong) UILabel *statusBadge;
+- (instancetype)initWithFrame:(CGRect)frame supported:(BOOL)supported cornerRadius:(CGFloat)radius;
+@end
+
+@implementation AppStatusCard
+
+- (instancetype)initWithFrame:(CGRect)frame supported:(BOOL)supported cornerRadius:(CGFloat)radius {
+    self = [super initWithFrame:frame];
+    if (self) {
+        UIColor *stateColor = supported ?
+            [UIColor colorWithRed:0.12f green:0.78f blue:0.38f alpha:1.0f] :
+            [UIColor colorWithRed:0.92f green:0.20f blue:0.25f alpha:1.0f];
+
+        self.backgroundColor = [stateColor colorWithAlphaComponent:0.18f];
+        self.layer.cornerRadius = radius;
+        self.layer.borderWidth = 1.5f;
+        self.layer.borderColor = stateColor.CGColor;
+        self.clipsToBounds = YES;
+
+        self.titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(14.0f, 0.0f, frame.size.width - 132.0f, frame.size.height)];
+        self.titleLabel.text = @"Target Compatibility";
+        self.titleLabel.textColor = [UIColor whiteColor];
+        self.titleLabel.font = [UIFont boldSystemFontOfSize:13.0f];
+        [self addSubview:self.titleLabel];
+
+        self.statusBadge = [[UILabel alloc] initWithFrame:CGRectMake(frame.size.width - 114.0f, (frame.size.height - 26.0f) * 0.5f, 100.0f, 26.0f)];
+        self.statusBadge.text = supported ? @"SUPPORTED" : @"UNSUPPORTED";
+        self.statusBadge.textColor = [UIColor whiteColor];
+        self.statusBadge.backgroundColor = stateColor;
+        self.statusBadge.font = [UIFont fontWithName:@"Menlo-Bold" size:11.0f] ?: [UIFont boldSystemFontOfSize:11.0f];
+        self.statusBadge.textAlignment = NSTextAlignmentCenter;
+        self.statusBadge.layer.cornerRadius = 8.0f;
+        self.statusBadge.clipsToBounds = YES;
+        [self addSubview:self.statusBadge];
+    }
+    return self;
+}
+
+@end
+
+// ============================================================
+// MENU VIEW (Custom Cubic Bezier + Shape Expand & Fade, No Springs)
 // ============================================================
 @interface UniversalMenuView : UIView
 @property (nonatomic, strong) UIView *solidBg;
@@ -957,14 +896,13 @@ static void stopBackgroundMemoryScannerThread(void) {
     CGFloat y = 8.0f;
 
     NSArray<NSDictionary *> *toggles = @[
-        @{@"title": @"Infinite Revive",    @"on": @(infiniteRevive),       @"tag": @1},
-        @{@"title": @"Max Hints",            @"on": @(maxHints),             @"tag": @3},
-        @{@"title": @"Max Coins",            @"on": @(maxCoins),             @"tag": @4},
-        @{@"title": @"No Ads",               @"on": @(noAds),                @"tag": @5},
-        @{@"title": @"Unlock Premium",      @"on": @(unlockPremium),        @"tag": @7},
-        @{@"title": @"Unlock All Levels",   @"on": @(unlockAllLevels),      @"tag": @8},
-        @{@"title": @"Auto-Win Adventure",  @"on": @(autoWinAdventure),     @"tag": @9},
-        @{@"title": @"RAM Score Scanner",    @"on": @(memoryScannerEnabled), @"tag": @10}
+        @{@"title": @"Infinite Revive",    @"on": @(infiniteRevive),   @"tag": @1},
+        @{@"title": @"Max Hints",            @"on": @(maxHints),         @"tag": @3},
+        @{@"title": @"Max Coins",            @"on": @(maxCoins),         @"tag": @4},
+        @{@"title": @"No Ads",               @"on": @(noAds),            @"tag": @5},
+        @{@"title": @"Unlock Premium",      @"on": @(unlockPremium),    @"tag": @7},
+        @{@"title": @"Unlock All Levels",   @"on": @(unlockAllLevels),  @"tag": @8},
+        @{@"title": @"Auto-Win Adventure",  @"on": @(autoWinAdventure), @"tag": @9}
     ];
 
     for (NSDictionary *item in toggles) {
@@ -976,7 +914,7 @@ static void stopBackgroundMemoryScannerThread(void) {
         y += 56.0f;
     }
 
-    // Score Multiplier slider (max 100x)
+    // Score Multiplier slider (UserDefaults-backed, max 100x; RAM scanner removed)
     UIView *multCard = [self makeBaseCard:CGRectMake(12.0f, y, cardW, 78.0f)];
     UILabel *sLbl = [[UILabel alloc] initWithFrame:CGRectMake(14.0f, 10.0f, cardW - 28.0f, 20.0f)];
     sLbl.text = [NSString stringWithFormat:@"Score Multiplier: %.0fx", scoreMultiplier];
@@ -997,28 +935,16 @@ static void stopBackgroundMemoryScannerThread(void) {
     [self.contentScroll addSubview:multCard];
     y += 86.0f;
 
-    // Action Button: Instant Win
-    MenuActionButton *winBtn = [self createActionButton:CGRectMake(12.0f, y, cardW, 48.0f)
-                                                 title:@"Instant Win"
-                                                 badge:@"ACTION"
-                                               onPress:^{
-                                                   @try {
-                                                       triggerBlockBlastForceWin(nil);
-                                                   } @catch (__unused NSException *e) {}
-                                               }];
-    [self.contentScroll addSubview:winBtn];
-    y += 56.0f;
-
-    // Action Button: Clear Board
-    MenuActionButton *clearBtn = [self createActionButton:CGRectMake(12.0f, y, cardW, 48.0f)
-                                                   title:@"Clear Board"
-                                                   badge:@"ACTION"
-                                                 onPress:^{
-                                                     @try {
-                                                         triggerBlockBlastClearBoard(nil);
-                                                     } @catch (__unused NSException *e) {}
-                                                 }];
-    [self.contentScroll addSubview:clearBtn];
+    // Action Button: Reset Level Progress
+    MenuActionButton *resetLvlBtn = [self createActionButton:CGRectMake(12.0f, y, cardW, 48.0f)
+                                                     title:@"Reset Level Progress"
+                                                     badge:@"RESET"
+                                                   onPress:^{
+                                                       @try {
+                                                           triggerBlockBlastResetLevelProgress();
+                                                       } @catch (__unused NSException *e) {}
+                                                   }];
+    [self.contentScroll addSubview:resetLvlBtn];
     y += 58.0f;
 
     self.contentScroll.contentSize = CGSizeMake(w, y + 10.0f);
@@ -1056,10 +982,22 @@ static void stopBackgroundMemoryScannerThread(void) {
     [self.contentScroll addSubview:claimBtn];
     y += 58.0f;
 
+    // Action Button: Spoof Device Info
+    MenuActionButton *spoofBtn = [self createActionButton:CGRectMake(12.0f, y, cardW, 50.0f)
+                                                   title:@"Spoof Device Info"
+                                                   badge:@"15,2"
+                                                 onPress:^{
+                                                     @try {
+                                                         triggerShopeeSpoofDeviceInfo();
+                                                     } @catch (__unused NSException *e) {}
+                                                 }];
+    [self.contentScroll addSubview:spoofBtn];
+    y += 58.0f;
+
     UIView *noteCard = [self makeBaseCard:CGRectMake(12.0f, y, cardW, 74.0f)];
     UILabel *nLbl = [[UILabel alloc] initWithFrame:CGRectMake(12.0f, 8.0f, cardW - 24.0f, 58.0f)];
     nLbl.numberOfLines = 3;
-    nLbl.text = @"Purges fingerprint / device_id / risk_token on launch, hides JB paths, and hooks SPAPIManager min_spend = 0.";
+    nLbl.text = @"Purges risk keys, masks JB paths, hooks SPAPIManager (min_spend = 0, NEWUSER80K), and spoofs model to iPhone15,2.";
     nLbl.textColor = themeSecondaryTextColor();
     nLbl.font = [UIFont systemFontOfSize:11.5f weight:UIFontWeightMedium];
     [noteCard addSubview:nLbl];
@@ -1152,7 +1090,6 @@ static void stopBackgroundMemoryScannerThread(void) {
                                                    badge:@"DEFAULT"
                                                  onPress:^{
                                                      @try {
-                                                         stopBackgroundMemoryScannerThread();
                                                          resetConfigToDefaults();
                                                          __strong typeof(weakSelf) strongSelf = weakSelf;
                                                          if (strongSelf) {
@@ -1169,30 +1106,39 @@ static void stopBackgroundMemoryScannerThread(void) {
 - (void)buildInfoTab {
     CGFloat w = self.contentScroll.bounds.size.width;
     CGFloat cardW = w - 24.0f;
+    CGFloat y = 10.0f;
+
+    AppStatusCard *statusCard = [[AppStatusCard alloc] initWithFrame:CGRectMake(12.0f, y, cardW, 48.0f)
+                                                         supported:isBundleSupported
+                                                      cornerRadius:themeCardCornerRadius()];
+    [self.contentScroll addSubview:statusCard];
+    y += 56.0f;
+
     NSString *appVer = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"Unknown";
     NSString *bundleId = [[NSBundle mainBundle] bundleIdentifier] ?: @"Unknown";
     NSString *modeName = (detectedAppMode == TargetAppBlockBlast) ? @"BlockBlast" :
                          (detectedAppMode == TargetAppShopee) ? @"Shopee" : @"Universal";
+    NSString *modelStr = spoofDeviceInfoEnabled ? @"iPhone15,2" : [[UIDevice currentDevice] model];
 
     NSArray<NSString *> *rows = @[
         [NSString stringWithFormat:@"iOS Version : %@", [[UIDevice currentDevice] systemVersion]],
-        [NSString stringWithFormat:@"Device Model : %@", [[UIDevice currentDevice] model]],
+        [NSString stringWithFormat:@"Device Model : %@", modelStr],
         [NSString stringWithFormat:@"Bundle ID    : %@", bundleId],
         [NSString stringWithFormat:@"App Version  : %@", appVer],
         [NSString stringWithFormat:@"Target Mode  : %@", modeName],
-        @"Core Build   : Universal-Dylib-v1",
+        @"RAM Scanner  : Disabled",
         @"Author       : minhtruong ios"
     ];
 
-    UIView *infoCard = [self makeBaseCard:CGRectMake(12.0f, 10.0f, cardW, rows.count * 26.0f + 20.0f)];
-    CGFloat y = 10.0f;
+    UIView *infoCard = [self makeBaseCard:CGRectMake(12.0f, y, cardW, rows.count * 26.0f + 20.0f)];
+    CGFloat rowY = 10.0f;
     for (NSString *line in rows) {
-        UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectMake(12.0f, y, cardW - 24.0f, 22.0f)];
+        UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectMake(12.0f, rowY, cardW - 24.0f, 22.0f)];
         lbl.text = line;
         lbl.textColor = themePrimaryTextColor();
         lbl.font = [UIFont fontWithName:@"Menlo" size:11.0f] ?: [UIFont systemFontOfSize:11.0f];
         [infoCard addSubview:lbl];
-        y += 26.0f;
+        rowY += 26.0f;
     }
 
     [self.contentScroll addSubview:infoCard];
@@ -1251,14 +1197,6 @@ static void stopBackgroundMemoryScannerThread(void) {
             case 7:   unlockPremium = sender.isOn; break;
             case 8:   unlockAllLevels = sender.isOn; break;
             case 9:   autoWinAdventure = sender.isOn; break;
-            case 10:
-                memoryScannerEnabled = sender.isOn;
-                if (memoryScannerEnabled) {
-                    startBackgroundMemoryScannerThread();
-                } else {
-                    stopBackgroundMemoryScannerThread();
-                }
-                break;
             case 201:
                 fakeDeviceEnabled = sender.isOn;
                 if (fakeDeviceEnabled) {
@@ -1332,30 +1270,29 @@ static void stopBackgroundMemoryScannerThread(void) {
     }
 }
 
-// Open: Expand shape from (0,0) anchor while fading content in simultaneously (no springs)
+// Open: Expand from (0,0) anchor with custom cubic bezier (0.25, 0.1, 0.25, 1.0) & simultaneous fade
 - (void)openFromAnchorAnimated {
     @try {
         [self stopRunningAnimator];
         self.isClosingAnimation = NO;
         self.userInteractionEnabled = YES;
 
-        CGFloat curScaleX = self.transform.a;
-        CGFloat curScaleY = self.transform.d;
-        if (curScaleX <= 0.01f || curScaleY <= 0.01f) {
-            self.transform = CGAffineTransformMakeScale(0.01f, 0.01f);
-            self.contentScroll.alpha = 0.0f;
-            self.headerView.alpha = 0.0f;
-            self.alpha = 0.0f;
-        }
+        CAMediaTimingFunction *bezierCurve = [CAMediaTimingFunction functionWithControlPoints:0.25f :0.1f :0.25f :1.0f];
+        UICubicTimingParameters *timingParams = [[UICubicTimingParameters alloc] initWithAnimationCurve:UIViewAnimationCurveEaseOut];
+        float p1[2] = {0.0f, 0.0f}, p2[2] = {0.0f, 0.0f};
+        [bezierCurve getControlPointAtIndex:1 values:p1];
+        [bezierCurve getControlPointAtIndex:2 values:p2];
+        timingParams = [[UICubicTimingParameters alloc] initWithControlPoint1:CGPointMake(p1[0], p1[1])
+                                                              controlPoint2:CGPointMake(p2[0], p2[1])];
 
-        UIViewPropertyAnimator *animator = [[UIViewPropertyAnimator alloc] initWithDuration:0.26
-                                                                                    curve:UIViewAnimationCurveEaseOut
-                                                                               animations:^{
-                                                                                   self.transform = CGAffineTransformIdentity;
-                                                                                   self.alpha = 1.0f;
-                                                                                   self.headerView.alpha = 1.0f;
-                                                                                   self.contentScroll.alpha = 1.0f;
-                                                                               }];
+        UIViewPropertyAnimator *animator = [[UIViewPropertyAnimator alloc] initWithDuration:0.28
+                                                                      timingParameters:timingParams];
+        [animator addAnimations:^{
+            self.transform = CGAffineTransformIdentity;
+            self.alpha = 1.0f;
+            self.headerView.alpha = 1.0f;
+            self.contentScroll.alpha = 1.0f;
+        }];
 
         __weak typeof(self) weakSelf = self;
         [animator addCompletion:^(UIViewAnimatingPosition finalPosition) {
@@ -1376,20 +1313,27 @@ static void stopBackgroundMemoryScannerThread(void) {
     }
 }
 
-// Close: Shrink shape toward (0,0) anchor while fading content out (no springs)
+// Close: Shrink toward (0,0) anchor with custom cubic bezier (0.25, 0.1, 0.25, 1.0) & simultaneous fade
 - (void)closeAnimatedWithCompletion:(void (^)(void))completion {
     @try {
         [self stopRunningAnimator];
         self.isClosingAnimation = YES;
 
-        UIViewPropertyAnimator *animator = [[UIViewPropertyAnimator alloc] initWithDuration:0.20
-                                                                                    curve:UIViewAnimationCurveEaseIn
-                                                                               animations:^{
-                                                                                   self.transform = CGAffineTransformMakeScale(0.01f, 0.01f);
-                                                                                   self.headerView.alpha = 0.0f;
-                                                                                   self.contentScroll.alpha = 0.0f;
-                                                                                   self.alpha = 0.0f;
-                                                                               }];
+        CAMediaTimingFunction *bezierCurve = [CAMediaTimingFunction functionWithControlPoints:0.25f :0.1f :0.25f :1.0f];
+        float p1[2] = {0.0f, 0.0f}, p2[2] = {0.0f, 0.0f};
+        [bezierCurve getControlPointAtIndex:1 values:p1];
+        [bezierCurve getControlPointAtIndex:2 values:p2];
+        UICubicTimingParameters *timingParams = [[UICubicTimingParameters alloc] initWithControlPoint1:CGPointMake(p1[0], p1[1])
+                                                              controlPoint2:CGPointMake(p2[0], p2[1])];
+
+        UIViewPropertyAnimator *animator = [[UIViewPropertyAnimator alloc] initWithDuration:0.22
+                                                                      timingParameters:timingParams];
+        [animator addAnimations:^{
+            self.transform = CGAffineTransformMakeScale(0.01f, 0.01f);
+            self.headerView.alpha = 0.0f;
+            self.contentScroll.alpha = 0.0f;
+            self.alpha = 0.0f;
+        }];
 
         __weak typeof(self) weakSelf = self;
         [animator addCompletion:^(UIViewAnimatingPosition finalPosition) {
@@ -1511,7 +1455,7 @@ static void toggleUniversalMenuOnHostWindow(void) {
             UniversalMenuView *existing = (UniversalMenuView *)[win viewWithTag:kTagUniversalMenu];
             if (existing) {
                 if (existing.isClosingAnimation) {
-                    // Interrupt close animation immediately and expand from current state
+                    // Interrupt close animation and expand directly from current scale/alpha
                     [existing openFromAnchorAnimated];
                     return;
                 }
@@ -1588,95 +1532,8 @@ static void ensureAuroraTriggerAttached(void) {
 }
 
 // ============================================================
-// BLOCK BLAST & SHOPEE RUNTIME HOOKS & ACTIONS
+// BLOCK BLAST & SHOPEE RUNTIME HOOKS (NSUserDefaults + SPAPIManager + Device)
 // ============================================================
-static id findActiveCandidateController(void) {
-    @try {
-        UIWindow *win = primaryHostWindow();
-        if (!win || !win.rootViewController) return nil;
-        UIViewController *vc = win.rootViewController;
-        while (vc.presentedViewController) {
-            vc = vc.presentedViewController;
-        }
-        return vc;
-    } @catch (__unused NSException *e) {
-        return nil;
-    }
-}
-
-static void triggerBlockBlastClearBoard(id target) {
-    @try {
-        if (detectedAppMode != TargetAppBlockBlast) return;
-        id activeTarget = target ?: findActiveCandidateController();
-        NSArray<NSString *> *clearSelectors = @[
-            @"clearBoard", @"clearGrid", @"clearAllBlocks", @"clearAllRows",
-            @"clearFullLines", @"removeCompletedLines", @"resetBoard"
-        ];
-
-        for (NSString *selName in clearSelectors) {
-            SEL sel = NSSelectorFromString(selName);
-            if (activeTarget && [activeTarget respondsToSelector:sel]) {
-                ((void (*)(id, SEL))objc_msgSend)(activeTarget, sel);
-            }
-            NSArray<NSString *> *mgrClasses = @[
-                @"GameManager", @"BoardManager", @"GridManager", @"BlockPuzzleController", @"GameplayController"
-            ];
-            for (NSString *clsName in mgrClasses) {
-                Class cls = NSClassFromString(clsName);
-                if (cls && class_getInstanceMethod(cls, sel)) {
-                    id inst = [cls respondsToSelector:@selector(sharedInstance)] ?
-                              ((id (*)(id, SEL))objc_msgSend)(cls, @selector(sharedInstance)) : nil;
-                    if (inst && [inst respondsToSelector:sel]) {
-                        ((void (*)(id, SEL))objc_msgSend)(inst, sel);
-                    }
-                }
-            }
-        }
-    } @catch (__unused NSException *e) {}
-}
-
-static void triggerBlockBlastForceWin(id target) {
-    @try {
-        if (detectedAppMode != TargetAppBlockBlast) return;
-        id activeTarget = target ?: findActiveCandidateController();
-        NSArray<NSString *> *winSelectors = @[
-            @"forceWin", @"triggerWin", @"completeLevel", @"winLevel",
-            @"completeAdventureLevel", @"winAdventure", @"showVictory",
-            @"onLevelClear", @"onStageComplete", @"handleLevelWin"
-        ];
-
-        for (NSString *selName in winSelectors) {
-            SEL sel = NSSelectorFromString(selName);
-            if (activeTarget && [activeTarget respondsToSelector:sel]) {
-                ((void (*)(id, SEL))objc_msgSend)(activeTarget, sel);
-                return;
-            }
-            NSArray<NSString *> *mgrClasses = @[
-                @"GameManager", @"LevelManager", @"AdventureManager", @"BlockPuzzleController", @"GameplayController"
-            ];
-            for (NSString *clsName in mgrClasses) {
-                Class cls = NSClassFromString(clsName);
-                if (cls && class_getInstanceMethod(cls, sel)) {
-                    id inst = [cls respondsToSelector:@selector(sharedInstance)] ?
-                              ((id (*)(id, SEL))objc_msgSend)(cls, @selector(sharedInstance)) : nil;
-                    if (inst && [inst respondsToSelector:sel]) {
-                        ((void (*)(id, SEL))objc_msgSend)(inst, sel);
-                        return;
-                    }
-                }
-            }
-        }
-    } @catch (__unused NSException *e) {}
-}
-
-static void triggerBlockBlastAdventureAutoWinIfNeeded(id target) {
-    @try {
-        if (detectedAppMode != TargetAppBlockBlast || !autoWinAdventure) return;
-        triggerBlockBlastForceWin(target);
-    } @catch (__unused NSException *e) {}
-}
-
-// Voucher Sniper helpers for Shopee
 static id applyVoucherSniperPayload(id obj) {
     if (!obj) return obj;
     if ([obj isKindOfClass:[NSDictionary class]]) {
@@ -1737,6 +1594,27 @@ static void triggerShopeeClaim80kVoucher(void) {
     } @catch (__unused NSException *e) {}
 }
 
+static void triggerShopeeSpoofDeviceInfo(void) {
+    @try {
+        spoofDeviceInfoEnabled = YES;
+        saveConfig();
+        purgeShopeeRiskKeysFromDefaults([NSUserDefaults standardUserDefaults]);
+    } @catch (__unused NSException *e) {}
+}
+
+// UIDevice model hook for Spoof Device Info (iPhone15,2)
+static NSString *(*orig_UIDevice_model)(id, SEL);
+static NSString *hooked_UIDevice_model(id self, SEL _cmd) {
+    @try {
+        if (detectedAppMode == TargetAppShopee && spoofDeviceInfoEnabled) {
+            return @"iPhone15,2";
+        }
+        return orig_UIDevice_model ? orig_UIDevice_model(self, _cmd) : @"iPhone";
+    } @catch (__unused NSException *e) {
+        return spoofDeviceInfoEnabled ? @"iPhone15,2" : (orig_UIDevice_model ? orig_UIDevice_model(self, _cmd) : @"iPhone");
+    }
+}
+
 // NSUserDefaults hooks
 static NSInteger (*orig_UD_integerForKey)(id, SEL, NSString *);
 static NSInteger hooked_UD_integerForKey(id self, SEL _cmd, NSString *defaultName) {
@@ -1784,6 +1662,9 @@ static BOOL hooked_UD_boolForKey(id self, SEL _cmd, NSString *defaultName) {
                     return YES;
                 }
                 if (unlockAllLevels && isAdventureLevelKey(defaultName)) {
+                    return YES;
+                }
+                if (autoWinAdventure && isAdventureLevelKey(defaultName)) {
                     return YES;
                 }
             }
@@ -1895,6 +1776,10 @@ static void hooked_UD_setBool_forKey(id self, SEL _cmd, BOOL value, NSString *de
                     orig_UD_setBool_forKey(self, _cmd, YES, defaultName);
                     return;
                 }
+                if (autoWinAdventure && isAdventureLevelKey(defaultName)) {
+                    orig_UD_setBool_forKey(self, _cmd, YES, defaultName);
+                    return;
+                }
             }
         }
         orig_UD_setBool_forKey(self, _cmd, value, defaultName);
@@ -1971,7 +1856,6 @@ static void hooked_VC_viewDidAppear(id self, SEL _cmd, BOOL animated) {
             orig_VC_viewDidAppear(self, _cmd, animated);
         }
         ensureAuroraTriggerAttached();
-        triggerBlockBlastAdventureAutoWinIfNeeded(self);
     } @catch (__unused NSException *e) {}
 }
 
@@ -1982,52 +1866,6 @@ static void hooked_VC_viewDidLayoutSubviews(id self, SEL _cmd) {
             orig_VC_viewDidLayoutSubviews(self, _cmd);
         }
         ensureAuroraTriggerAttached();
-    } @catch (__unused NSException *e) {}
-}
-
-// Block Blast GameManager & LevelManager hooks
-static void (*orig_Game_addScore)(id, SEL, NSInteger);
-static void hooked_Game_addScore(id self, SEL _cmd, NSInteger delta) {
-    @try {
-        NSInteger outDelta = delta;
-        if (detectedAppMode == TargetAppBlockBlast && scoreMultiplier > 1.0f && delta > 0) {
-            double scaled = (double)delta * (double)scoreMultiplier;
-            outDelta = (scaled > (double)NSIntegerMax) ? NSIntegerMax : (NSInteger)llround(scaled);
-        }
-        if (orig_Game_addScore) {
-            orig_Game_addScore(self, _cmd, outDelta);
-        }
-        triggerBlockBlastAdventureAutoWinIfNeeded(self);
-    } @catch (__unused NSException *e) {}
-}
-
-static BOOL (*orig_Game_canRevive)(id, SEL);
-static BOOL hooked_Game_canRevive(id self, SEL _cmd) {
-    @try {
-        if (detectedAppMode == TargetAppBlockBlast && infiniteRevive) return YES;
-        return orig_Game_canRevive ? orig_Game_canRevive(self, _cmd) : NO;
-    } @catch (__unused NSException *e) {
-        return (detectedAppMode == TargetAppBlockBlast && infiniteRevive) ? YES : NO;
-    }
-}
-
-static void (*orig_Adventure_startLevel)(id, SEL, NSInteger);
-static void hooked_Adventure_startLevel(id self, SEL _cmd, NSInteger levelId) {
-    @try {
-        if (orig_Adventure_startLevel) {
-            orig_Adventure_startLevel(self, _cmd, levelId);
-        }
-        triggerBlockBlastAdventureAutoWinIfNeeded(self);
-    } @catch (__unused NSException *e) {}
-}
-
-static void (*orig_Adventure_loadLevel)(id, SEL, id);
-static void hooked_Adventure_loadLevel(id self, SEL _cmd, id levelArg) {
-    @try {
-        if (orig_Adventure_loadLevel) {
-            orig_Adventure_loadLevel(self, _cmd, levelArg);
-        }
-        triggerBlockBlastAdventureAutoWinIfNeeded(self);
     } @catch (__unused NSException *e) {}
 }
 
@@ -2062,6 +1900,11 @@ static void installRuntimeHooks(void) {
         }
 
         if (detectedAppMode == TargetAppShopee) {
+            Class devClass = NSClassFromString(@"UIDevice");
+            if (devClass) {
+                hookInstanceMethodIfExists(devClass, @selector(model), (IMP)hooked_UIDevice_model, (IMP *)&orig_UIDevice_model);
+            }
+
             Class fmClass = NSClassFromString(@"NSFileManager");
             if (fmClass) {
                 hookInstanceMethodIfExists(fmClass, @selector(fileExistsAtPath:), (IMP)hooked_FM_fileExistsAtPath, (IMP *)&orig_FM_fileExistsAtPath);
@@ -2070,28 +1913,6 @@ static void installRuntimeHooks(void) {
             Class spApiClass = NSClassFromString(@"SPAPIManager");
             if (spApiClass && class_getInstanceMethod(spApiClass, @selector(requestWithParams:completion:))) {
                 hookInstanceMethodIfExists(spApiClass, @selector(requestWithParams:completion:), (IMP)hooked_SPAPI_requestWithParams, (IMP *)&orig_SPAPI_requestWithParams);
-            }
-        } else {
-            NSArray<NSString *> *managerClasses = @[
-                @"GameManager", @"LevelManager", @"AdventureManager", @"GameController",
-                @"BlockPuzzleController", @"GameplayController"
-            ];
-            for (NSString *clsName in managerClasses) {
-                Class gameCls = NSClassFromString(clsName);
-                if (!gameCls) continue;
-
-                if (class_getInstanceMethod(gameCls, @selector(addScore:))) {
-                    hookInstanceMethodIfExists(gameCls, @selector(addScore:), (IMP)hooked_Game_addScore, (IMP *)&orig_Game_addScore);
-                }
-                if (class_getInstanceMethod(gameCls, @selector(canRevive))) {
-                    hookInstanceMethodIfExists(gameCls, @selector(canRevive), (IMP)hooked_Game_canRevive, (IMP *)&orig_Game_canRevive);
-                }
-                if (class_getInstanceMethod(gameCls, @selector(startLevel:))) {
-                    hookInstanceMethodIfExists(gameCls, @selector(startLevel:), (IMP)hooked_Adventure_startLevel, (IMP *)&orig_Adventure_startLevel);
-                }
-                if (class_getInstanceMethod(gameCls, @selector(loadLevel:))) {
-                    hookInstanceMethodIfExists(gameCls, @selector(loadLevel:), (IMP)hooked_Adventure_loadLevel, (IMP *)&orig_Adventure_loadLevel);
-                }
             }
         }
     } @catch (__unused NSException *e) {}
@@ -2107,9 +1928,6 @@ static void mt_tweak_init(void) {
         }
         installRuntimeHooks();
         ensureAuroraTriggerAttached();
-        if (detectedAppMode == TargetAppBlockBlast && memoryScannerEnabled) {
-            startBackgroundMemoryScannerThread();
-        }
     } @catch (__unused NSException *e) {}
 }
 
