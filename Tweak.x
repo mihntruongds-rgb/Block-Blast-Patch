@@ -3,7 +3,9 @@
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
-#include <math.h>
+#import <mach/mach.h>
+#import <mach/vm_map.h>
+#import <math.h>
 
 // ============================================================
 // THEME & CONFIG STATE
@@ -21,6 +23,8 @@ static bool maxHints = false;
 static bool maxCoins = false;
 static bool noAds = false;
 static bool unlockPremium = false;
+static bool unlockAllLevels = false;
+static bool autoWinAdventure = false;
 static float scoreMultiplier = 1.0f;
 
 static ModThemeType currentTheme = ModThemeGlass;
@@ -28,24 +32,28 @@ static bool rgbGlowText = true;
 static float rgbWaveSpeed = 3.0f;
 static float menuOpacity = 0.85f;
 
-static NSString *const kKeyRevive      = @"mt_bb_revive_v5";
-static NSString *const kKeyWin         = @"mt_bb_win_v5";
-static NSString *const kKeyAutoClear   = @"mt_bb_autoclear_v5";
-static NSString *const kKeyHints       = @"mt_bb_hints_v5";
-static NSString *const kKeyCoins       = @"mt_bb_coins_v5";
-static NSString *const kKeyNoAds       = @"mt_bb_noads_v5";
-static NSString *const kKeyPremium     = @"mt_bb_premium_v5";
-static NSString *const kKeyScoreMult   = @"mt_bb_score_mult_v5";
-static NSString *const kKeyTheme       = @"mt_bb_theme_v5";
-static NSString *const kKeyRgbGlow     = @"mt_bb_rgb_glow_v5";
-static NSString *const kKeyRgbSpeed    = @"mt_bb_rgb_speed_v5";
-static NSString *const kKeyOpacity     = @"mt_bb_opacity_v5";
+static NSString *const kKeyRevive           = @"mt_bb_revive_ult";
+static NSString *const kKeyWin              = @"mt_bb_win_ult";
+static NSString *const kKeyAutoClear        = @"mt_bb_autoclear_ult";
+static NSString *const kKeyHints            = @"mt_bb_hints_ult";
+static NSString *const kKeyCoins            = @"mt_bb_coins_ult";
+static NSString *const kKeyNoAds            = @"mt_bb_noads_ult";
+static NSString *const kKeyPremium          = @"mt_bb_premium_ult";
+static NSString *const kKeyUnlockLevels     = @"mt_bb_unlock_levels_ult";
+static NSString *const kKeyAutoWinAdventure = @"mt_bb_autowin_adv_ult";
+static NSString *const kKeyScoreMult        = @"mt_bb_score_mult_ult";
+static NSString *const kKeyTheme            = @"mt_bb_theme_ult";
+static NSString *const kKeyRgbGlow          = @"mt_bb_rgb_glow_ult";
+static NSString *const kKeyRgbSpeed         = @"mt_bb_rgb_speed_ult";
+static NSString *const kKeyOpacity          = @"mt_bb_opacity_ult";
 
-static NSString *const kScoreKeyPrefix = @"mt_bb_raw_score_";
+static NSString *const kScoreKeyPrefix      = @"mt_bb_raw_score_";
 
 static void loadConfig(void) {
     @try {
         NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+        if (!d) return;
+
         infiniteRevive = [d boolForKey:kKeyRevive];
         instantWin = [d boolForKey:kKeyWin];
         autoClear = [d boolForKey:kKeyAutoClear];
@@ -53,6 +61,8 @@ static void loadConfig(void) {
         maxCoins = [d boolForKey:kKeyCoins];
         noAds = [d boolForKey:kKeyNoAds];
         unlockPremium = [d boolForKey:kKeyPremium];
+        unlockAllLevels = [d boolForKey:kKeyUnlockLevels];
+        autoWinAdventure = [d boolForKey:kKeyAutoWinAdventure];
 
         if ([d objectForKey:kKeyScoreMult]) {
             scoreMultiplier = [d floatForKey:kKeyScoreMult];
@@ -96,6 +106,8 @@ static void loadConfig(void) {
 static void saveConfig(void) {
     @try {
         NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+        if (!d) return;
+
         [d setBool:infiniteRevive forKey:kKeyRevive];
         [d setBool:instantWin forKey:kKeyWin];
         [d setBool:autoClear forKey:kKeyAutoClear];
@@ -103,6 +115,8 @@ static void saveConfig(void) {
         [d setBool:maxCoins forKey:kKeyCoins];
         [d setBool:noAds forKey:kKeyNoAds];
         [d setBool:unlockPremium forKey:kKeyPremium];
+        [d setBool:unlockAllLevels forKey:kKeyUnlockLevels];
+        [d setBool:autoWinAdventure forKey:kKeyAutoWinAdventure];
         [d setFloat:scoreMultiplier forKey:kKeyScoreMult];
         [d setInteger:(NSInteger)currentTheme forKey:kKeyTheme];
         [d setBool:rgbGlowText forKey:kKeyRgbGlow];
@@ -222,7 +236,6 @@ static CAShapeLayer *createIconLayer(NSInteger type, CGRect rect, UIColor *color
     CGFloat h = rect.size.height;
 
     if (type == 0) {
-        // Lightning bolt (Function)
         [path moveToPoint:CGPointMake(w * 0.62f, h * 0.05f)];
         [path addLineToPoint:CGPointMake(w * 0.22f, h * 0.56f)];
         [path addLineToPoint:CGPointMake(w * 0.50f, h * 0.56f)];
@@ -231,7 +244,6 @@ static CAShapeLayer *createIconLayer(NSInteger type, CGRect rect, UIColor *color
         [path addLineToPoint:CGPointMake(w * 0.50f, h * 0.44f)];
         [path closePath];
     } else if (type == 1) {
-        // Gear ring + spokes (Settings)
         CGPoint center = CGPointMake(w * 0.5f, h * 0.5f);
         CGFloat outerR = MIN(w, h) * 0.34f;
         CGFloat innerR = MIN(w, h) * 0.14f;
@@ -248,7 +260,6 @@ static CAShapeLayer *createIconLayer(NSInteger type, CGRect rect, UIColor *color
             [path addLineToPoint:CGPointMake(x2, y2)];
         }
     } else {
-        // Info badge circle + 'i' (Info)
         CGPoint center = CGPointMake(w * 0.5f, h * 0.5f);
         [path addArcWithCenter:center radius:MIN(w, h) * 0.38f startAngle:0 endAngle:(CGFloat)(M_PI * 2.0) clockwise:YES];
         [path moveToPoint:CGPointMake(w * 0.5f, h * 0.30f)];
@@ -302,9 +313,19 @@ static BOOL isAdOrPremiumKey(NSString *key) {
             [lower containsString:@"pro"] || [lower containsString:@"unlock_all"]);
 }
 
+static BOOL isAdventureLevelKey(NSString *key) {
+    if (![key isKindOfClass:[NSString class]] || key.length == 0) return NO;
+    if ([key hasPrefix:kScoreKeyPrefix]) return NO;
+    NSString *lower = key.lowercaseString;
+    return ([lower containsString:@"level"] ||
+            [lower containsString:@"progress"] ||
+            [lower containsString:@"adventure"]);
+}
+
 static BOOL isScoreKey(NSString *key) {
     if (![key isKindOfClass:[NSString class]] || key.length == 0) return NO;
     if ([key hasPrefix:kScoreKeyPrefix]) return NO;
+    if (isAdventureLevelKey(key)) return NO;
     NSString *lower = key.lowercaseString;
     if (isCoinKey(key) || isHintKey(key) || isReviveKey(key)) return NO;
     return ([lower containsString:@"score"] || [lower containsString:@"point"] ||
@@ -316,6 +337,10 @@ static NSInteger clampedMaxCheatValue(void) {
     return 99999999;
 }
 
+static NSInteger adventureUnlockValue(void) {
+    return 999;
+}
+
 static NSInteger applyScoreMultiplierInternal(NSUserDefaults *defaults, NSString *key, NSInteger rawValue) {
     if (rawValue <= 0) return rawValue;
     NSString *shadowKey = [kScoreKeyPrefix stringByAppendingString:key];
@@ -323,15 +348,15 @@ static NSInteger applyScoreMultiplierInternal(NSUserDefaults *defaults, NSString
     NSInteger prevRaw = 0;
     NSInteger prevScaled = 0;
     if ([defaults objectForKey:shadowKey]) {
-        NSNumber *savedRaw = [defaults objectForKey:shadowKey];
+        id savedRaw = [defaults objectForKey:shadowKey];
         if ([savedRaw respondsToSelector:@selector(integerValue)]) {
-            prevRaw = savedRaw.integerValue;
+            prevRaw = [savedRaw integerValue];
         }
     }
     if ([defaults objectForKey:key]) {
-        NSNumber *savedScaled = [defaults objectForKey:key];
+        id savedScaled = [defaults objectForKey:key];
         if ([savedScaled respondsToSelector:@selector(integerValue)]) {
-            prevScaled = savedScaled.integerValue;
+            prevScaled = [savedScaled integerValue];
         }
     }
 
@@ -351,6 +376,115 @@ static NSInteger applyScoreMultiplierInternal(NSUserDefaults *defaults, NSString
 
     if (computed < rawValue) computed = rawValue;
     return computed;
+}
+
+// ============================================================
+// BACKGROUND RAM SCANNER (mach_vm_region_recurse_64)
+// ============================================================
+static volatile BOOL isMemoryScannerRunning = NO;
+
+static void scanAndScaleReadableWritableInt32Regions(void) {
+    @try {
+        if (scoreMultiplier <= 1.0f) return;
+
+        task_t selfTask = mach_task_self();
+        if (selfTask == MACH_PORT_NULL) return;
+
+        mach_vm_address_t address = 0;
+        mach_vm_size_t regionSize = 0;
+        natural_t depth = 0;
+
+        while (true) {
+            vm_region_submap_info_data_64_t info;
+            mach_msg_type_number_t infoCount = VM_REGION_SUBMAP_INFO_COUNT_64;
+
+            kern_return_t kr = mach_vm_region_recurse_64(
+                selfTask,
+                &address,
+                &regionSize,
+                &depth,
+                (vm_region_recurse_info_t)&info,
+                &infoCount
+            );
+            if (kr != KERN_SUCCESS) {
+                break;
+            }
+
+            if (info.is_submap) {
+                depth++;
+                continue;
+            }
+
+            BOOL readableWritable = ((info.protection & VM_PROT_READ) != 0) &&
+                                    ((info.protection & VM_PROT_WRITE) != 0);
+            BOOL safeRegionSize = (regionSize > 0) && (regionSize <= (16ULL * 1024ULL * 1024ULL));
+
+            if (readableWritable && safeRegionSize) {
+                vm_offset_t mappedData = 0;
+                mach_msg_type_number_t dataCount = 0;
+
+                kern_return_t rkr = mach_vm_read(
+                    selfTask,
+                    address,
+                    regionSize,
+                    &mappedData,
+                    &dataCount
+                );
+
+                if (rkr == KERN_SUCCESS && mappedData != 0 && dataCount >= sizeof(int32_t)) {
+                    @try {
+                        const int32_t *values = (const int32_t *)(uintptr_t)mappedData;
+                        size_t count = (size_t)dataCount / sizeof(int32_t);
+
+                        for (size_t idx = 0; idx < count; idx++) {
+                            int32_t val = values[idx];
+                            if (val >= 10 && val <= 999999) {
+                                double scaled = (double)val * (double)scoreMultiplier;
+                                if (scaled > (double)INT32_MAX) {
+                                    scaled = (double)INT32_MAX;
+                                }
+                                int32_t newVal = (int32_t)llround(scaled);
+                                if (newVal > val) {
+                                    mach_vm_address_t targetAddr = address + (mach_vm_address_t)(idx * sizeof(int32_t));
+                                    mach_vm_write(
+                                        selfTask,
+                                        targetAddr,
+                                        (vm_offset_t)&newVal,
+                                        (mach_msg_type_number_t)sizeof(int32_t)
+                                    );
+                                }
+                            }
+                        }
+                    } @catch (__unused NSException *innerEx) {}
+
+                    mach_vm_deallocate(selfTask, mappedData, (mach_vm_size_t)dataCount);
+                }
+            }
+
+            address += regionSize;
+            if (address == 0) {
+                break;
+            }
+        }
+    } @catch (__unused NSException *e) {}
+}
+
+static void startBackgroundMemoryScannerThread(void) {
+    @try {
+        if (isMemoryScannerRunning) return;
+        isMemoryScannerRunning = YES;
+
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+            while (true) {
+                @try {
+                    if (scoreMultiplier > 1.0f) {
+                        scanAndScaleReadableWritableInt32Regions();
+                    }
+                } @catch (__unused NSException *loopEx) {}
+                [NSThread sleepForTimeInterval:1.5];
+            }
+        });
+    } @catch (__unused NSException *e) {}
 }
 
 // ============================================================
@@ -552,13 +686,15 @@ static NSInteger applyScoreMultiplierInternal(NSUserDefaults *defaults, NSString
     CGFloat y = 8.0f;
 
     NSArray<NSDictionary *> *toggles = @[
-        @{@"title": @"Infinite Revive", @"on": @(infiniteRevive), @"tag": @1},
-        @{@"title": @"Instant Win",      @"on": @(instantWin),     @"tag": @2},
-        @{@"title": @"Auto-Clear Rows",   @"on": @(autoClear),      @"tag": @6},
-        @{@"title": @"Max Hints",         @"on": @(maxHints),       @"tag": @3},
-        @{@"title": @"Max Coins",         @"on": @(maxCoins),       @"tag": @4},
-        @{@"title": @"No Ads",            @"on": @(noAds),          @"tag": @5},
-        @{@"title": @"Unlock Premium",   @"on": @(unlockPremium),  @"tag": @7}
+        @{@"title": @"Infinite Revive",    @"on": @(infiniteRevive),    @"tag": @1},
+        @{@"title": @"Instant Win",         @"on": @(instantWin),        @"tag": @2},
+        @{@"title": @"Auto-Clear Rows",      @"on": @(autoClear),         @"tag": @6},
+        @{@"title": @"Unlock All Levels",   @"on": @(unlockAllLevels),   @"tag": @8},
+        @{@"title": @"Auto-Win Adventure",  @"on": @(autoWinAdventure),  @"tag": @9},
+        @{@"title": @"Max Hints",            @"on": @(maxHints),          @"tag": @3},
+        @{@"title": @"Max Coins",            @"on": @(maxCoins),          @"tag": @4},
+        @{@"title": @"No Ads",               @"on": @(noAds),             @"tag": @5},
+        @{@"title": @"Unlock Premium",      @"on": @(unlockPremium),     @"tag": @7}
     ];
 
     for (NSDictionary *item in toggles) {
@@ -598,7 +734,6 @@ static NSInteger applyScoreMultiplierInternal(NSUserDefaults *defaults, NSString
     CGFloat cardW = w - 24.0f;
     CGFloat y = 8.0f;
 
-    // Theme selector card (Glass / Cyberpunk / Minimalist)
     UIView *themeCard = [self makeBaseCard:CGRectMake(12.0f, y, cardW, 82.0f)];
     UILabel *tLbl = [[UILabel alloc] initWithFrame:CGRectMake(14.0f, 8.0f, cardW - 28.0f, 20.0f)];
     tLbl.text = @"Themes";
@@ -624,7 +759,6 @@ static NSInteger applyScoreMultiplierInternal(NSUserDefaults *defaults, NSString
     [self.contentScroll addSubview:themeCard];
     y += 92.0f;
 
-    // RGB Glow switch card
     UIView *rgbCard = [self createToggleCard:CGRectMake(12.0f, y, cardW, 48.0f)
                                      title:@"RGB Glow Effect"
                                       isOn:rgbGlowText
@@ -632,7 +766,6 @@ static NSInteger applyScoreMultiplierInternal(NSUserDefaults *defaults, NSString
     [self.contentScroll addSubview:rgbCard];
     y += 56.0f;
 
-    // RGB wave speed slider card
     UIView *speedCard = [self makeBaseCard:CGRectMake(12.0f, y, cardW, 78.0f)];
     UILabel *spLbl = [[UILabel alloc] initWithFrame:CGRectMake(14.0f, 10.0f, cardW - 28.0f, 20.0f)];
     spLbl.text = [NSString stringWithFormat:@"RGB Wave Speed: %.1fs", rgbWaveSpeed];
@@ -653,7 +786,6 @@ static NSInteger applyScoreMultiplierInternal(NSUserDefaults *defaults, NSString
     [self.contentScroll addSubview:speedCard];
     y += 88.0f;
 
-    // Menu opacity slider card
     UIView *opCard = [self makeBaseCard:CGRectMake(12.0f, y, cardW, 78.0f)];
     UILabel *opLbl = [[UILabel alloc] initWithFrame:CGRectMake(14.0f, 10.0f, cardW - 28.0f, 20.0f)];
     opLbl.text = [NSString stringWithFormat:@"Menu Opacity: %d%%", (int)llround(menuOpacity * 100.0f)];
@@ -688,7 +820,7 @@ static NSInteger applyScoreMultiplierInternal(NSUserDefaults *defaults, NSString
         [NSString stringWithFormat:@"Device Model : %@", [[UIDevice currentDevice] model]],
         [NSString stringWithFormat:@"Bundle ID    : %@", bundleId],
         [NSString stringWithFormat:@"App Version  : %@", appVer],
-        @"Mod Build    : 5.0.0-VIP",
+        @"Mod Build    : Ultimate-6.0",
         @"Author       : minhtruong ios"
     ];
 
@@ -744,6 +876,8 @@ static NSInteger applyScoreMultiplierInternal(NSUserDefaults *defaults, NSString
             case 5:   noAds = sender.isOn; break;
             case 6:   autoClear = sender.isOn; break;
             case 7:   unlockPremium = sender.isOn; break;
+            case 8:   unlockAllLevels = sender.isOn; break;
+            case 9:   autoWinAdventure = sender.isOn; break;
             case 101:
                 rgbGlowText = sender.isOn;
                 [self updateTitleGlow];
@@ -755,39 +889,47 @@ static NSInteger applyScoreMultiplierInternal(NSUserDefaults *defaults, NSString
 }
 
 - (void)scoreSliderChanged:(UISlider *)sender {
-    scoreMultiplier = roundf(sender.value);
-    if (scoreMultiplier < 1.0f) scoreMultiplier = 1.0f;
-    UILabel *lbl = (UILabel *)[self.contentScroll viewWithTag:501];
-    lbl.text = [NSString stringWithFormat:@"Score Multiplier: %.0fx", scoreMultiplier];
-    saveConfig();
+    @try {
+        scoreMultiplier = roundf(sender.value);
+        if (scoreMultiplier < 1.0f) scoreMultiplier = 1.0f;
+        UILabel *lbl = (UILabel *)[self.contentScroll viewWithTag:501];
+        lbl.text = [NSString stringWithFormat:@"Score Multiplier: %.0fx", scoreMultiplier];
+        saveConfig();
+    } @catch (__unused NSException *e) {}
 }
 
 - (void)themeChanged:(UISegmentedControl *)sender {
-    NSInteger idx = sender.selectedSegmentIndex;
-    if (idx >= ModThemeGlass && idx <= ModThemeMinimalist) {
-        currentTheme = (ModThemeType)idx;
-        if (currentTheme == ModThemeGlass && menuOpacity > 0.85f) {
-            menuOpacity = 0.85f;
+    @try {
+        NSInteger idx = sender.selectedSegmentIndex;
+        if (idx >= ModThemeGlass && idx <= ModThemeMinimalist) {
+            currentTheme = (ModThemeType)idx;
+            if (currentTheme == ModThemeGlass && menuOpacity > 0.85f) {
+                menuOpacity = 0.85f;
+            }
+            saveConfig();
+            [self applyThemeStyling];
         }
-        saveConfig();
-        [self applyThemeStyling];
-    }
+    } @catch (__unused NSException *e) {}
 }
 
 - (void)rgbSpeedChanged:(UISlider *)sender {
-    rgbWaveSpeed = sender.value;
-    UILabel *lbl = (UILabel *)[self.contentScroll viewWithTag:502];
-    lbl.text = [NSString stringWithFormat:@"RGB Wave Speed: %.1fs", rgbWaveSpeed];
-    [self updateTitleGlow];
-    saveConfig();
+    @try {
+        rgbWaveSpeed = sender.value;
+        UILabel *lbl = (UILabel *)[self.contentScroll viewWithTag:502];
+        lbl.text = [NSString stringWithFormat:@"RGB Wave Speed: %.1fs", rgbWaveSpeed];
+        [self updateTitleGlow];
+        saveConfig();
+    } @catch (__unused NSException *e) {}
 }
 
 - (void)opacityChanged:(UISlider *)sender {
-    menuOpacity = sender.value;
-    UILabel *lbl = (UILabel *)[self.contentScroll viewWithTag:503];
-    lbl.text = [NSString stringWithFormat:@"Menu Opacity: %d%%", (int)llround(menuOpacity * 100.0f)];
-    self.solidBg.backgroundColor = themeSurfaceColor();
-    saveConfig();
+    @try {
+        menuOpacity = sender.value;
+        UILabel *lbl = (UILabel *)[self.contentScroll viewWithTag:503];
+        lbl.text = [NSString stringWithFormat:@"Menu Opacity: %d%%", (int)llround(menuOpacity * 100.0f)];
+        self.solidBg.backgroundColor = themeSurfaceColor();
+        saveConfig();
+    } @catch (__unused NSException *e) {}
 }
 
 - (void)animateIn {
@@ -922,7 +1064,7 @@ static void toggleProMenuOnHostWindow(void) {
             }
 
             CGFloat menuW = MIN(324.0f, win.bounds.size.width - 20.0f);
-            CGFloat menuH = MIN(520.0f, win.bounds.size.height - 110.0f);
+            CGFloat menuH = MIN(540.0f, win.bounds.size.height - 110.0f);
             CGFloat originX = (win.bounds.size.width - menuW) * 0.5f;
             CGFloat originY = (win.bounds.size.height - menuH) * 0.5f - 10.0f;
             if (originY < 24.0f) originY = 24.0f;
@@ -990,27 +1132,30 @@ static void ensureAuroraTriggerAttached(void) {
 }
 
 // ============================================================
-// GAMEPLAY & NSUSERDEFAULTS HOOKS (INSTANT WIN / AUTO-CLEAR / SCORE)
+// GAMEPLAY & NSUSERDEFAULTS HOOKS (CLASSIC & ADVENTURE)
 // ============================================================
-static void triggerInstantWinOrAutoClearIfNeeded(id target) {
+static void triggerGameplayActionsIfNeeded(id target) {
     @try {
-        if (!target || (!instantWin && !autoClear)) return;
+        if (!target || (!instantWin && !autoClear && !autoWinAdventure)) return;
 
-        NSArray<NSString *> *clearSelectors = @[
-            @"clearAllRows", @"clearFullLines", @"clearBoard", @"clearGrid",
-            @"forceWin", @"triggerWin", @"completeLevel", @"winLevel",
-            @"checkLinesToClear", @"removeCompletedLines"
-        ];
-        for (NSString *selName in clearSelectors) {
-            SEL sel = NSSelectorFromString(selName);
-            if ([target respondsToSelector:sel]) {
-                ((void (*)(id, SEL))objc_msgSend)(target, sel);
+        if (autoClear || instantWin) {
+            NSArray<NSString *> *clearSelectors = @[
+                @"clearAllRows", @"clearFullLines", @"clearBoard", @"clearGrid",
+                @"checkLinesToClear", @"removeCompletedLines"
+            ];
+            for (NSString *selName in clearSelectors) {
+                SEL sel = NSSelectorFromString(selName);
+                if ([target respondsToSelector:sel]) {
+                    ((void (*)(id, SEL))objc_msgSend)(target, sel);
+                }
             }
         }
 
-        if (instantWin) {
+        if (instantWin || autoWinAdventure) {
             NSArray<NSString *> *winSelectors = @[
-                @"showVictory", @"onLevelClear", @"onStageComplete", @"handleLevelWin", @"openWinScreen"
+                @"forceWin", @"triggerWin", @"completeLevel", @"winLevel",
+                @"completeAdventureLevel", @"winAdventure", @"showVictory",
+                @"onLevelClear", @"onStageComplete", @"handleLevelWin", @"openWinScreen"
             ];
             for (NSString *selName in winSelectors) {
                 SEL sel = NSSelectorFromString(selName);
@@ -1028,6 +1173,9 @@ static NSInteger (*orig_UD_integerForKey)(id, SEL, NSString *);
 static NSInteger hooked_UD_integerForKey(id self, SEL _cmd, NSString *defaultName) {
     @try {
         if ([defaultName isKindOfClass:[NSString class]]) {
+            if (unlockAllLevels && isAdventureLevelKey(defaultName)) {
+                return adventureUnlockValue();
+            }
             if (maxCoins && isCoinKey(defaultName)) {
                 return clampedMaxCheatValue();
             }
@@ -1041,7 +1189,7 @@ static NSInteger hooked_UD_integerForKey(id self, SEL _cmd, NSString *defaultNam
                 return 1;
             }
         }
-        return orig_UD_integerForKey(self, _cmd, defaultName);
+        return orig_UD_integerForKey ? orig_UD_integerForKey(self, _cmd, defaultName) : 0;
     } @catch (__unused NSException *e) {
         return orig_UD_integerForKey ? orig_UD_integerForKey(self, _cmd, defaultName) : 0;
     }
@@ -1057,8 +1205,11 @@ static BOOL hooked_UD_boolForKey(id self, SEL _cmd, NSString *defaultName) {
             if (infiniteRevive && isReviveKey(defaultName)) {
                 return YES;
             }
+            if (unlockAllLevels && isAdventureLevelKey(defaultName)) {
+                return YES;
+            }
         }
-        return orig_UD_boolForKey(self, _cmd, defaultName);
+        return orig_UD_boolForKey ? orig_UD_boolForKey(self, _cmd, defaultName) : NO;
     } @catch (__unused NSException *e) {
         return orig_UD_boolForKey ? orig_UD_boolForKey(self, _cmd, defaultName) : NO;
     }
@@ -1068,6 +1219,9 @@ static id (*orig_UD_objectForKey)(id, SEL, NSString *);
 static id hooked_UD_objectForKey(id self, SEL _cmd, NSString *defaultName) {
     @try {
         if ([defaultName isKindOfClass:[NSString class]]) {
+            if (unlockAllLevels && isAdventureLevelKey(defaultName)) {
+                return @(adventureUnlockValue());
+            }
             if (maxCoins && isCoinKey(defaultName)) {
                 return @(clampedMaxCheatValue());
             }
@@ -1081,7 +1235,7 @@ static id hooked_UD_objectForKey(id self, SEL _cmd, NSString *defaultName) {
                 return @YES;
             }
         }
-        return orig_UD_objectForKey(self, _cmd, defaultName);
+        return orig_UD_objectForKey ? orig_UD_objectForKey(self, _cmd, defaultName) : nil;
     } @catch (__unused NSException *e) {
         return orig_UD_objectForKey ? orig_UD_objectForKey(self, _cmd, defaultName) : nil;
     }
@@ -1090,11 +1244,18 @@ static id hooked_UD_objectForKey(id self, SEL _cmd, NSString *defaultName) {
 static void (*orig_UD_setInteger_forKey)(id, SEL, NSInteger, NSString *);
 static void hooked_UD_setInteger_forKey(id self, SEL _cmd, NSInteger value, NSString *defaultName) {
     @try {
+        if (!orig_UD_setInteger_forKey) return;
+
         if (![defaultName isKindOfClass:[NSString class]]) {
             orig_UD_setInteger_forKey(self, _cmd, value, defaultName);
             return;
         }
 
+        if (unlockAllLevels && isAdventureLevelKey(defaultName)) {
+            NSInteger targetVal = MAX(value, adventureUnlockValue());
+            orig_UD_setInteger_forKey(self, _cmd, targetVal, defaultName);
+            return;
+        }
         if (maxCoins && isCoinKey(defaultName)) {
             orig_UD_setInteger_forKey(self, _cmd, clampedMaxCheatValue(), defaultName);
             return;
@@ -1127,12 +1288,18 @@ static void hooked_UD_setInteger_forKey(id self, SEL _cmd, NSInteger value, NSSt
 static void (*orig_UD_setBool_forKey)(id, SEL, BOOL, NSString *);
 static void hooked_UD_setBool_forKey(id self, SEL _cmd, BOOL value, NSString *defaultName) {
     @try {
+        if (!orig_UD_setBool_forKey) return;
+
         if ([defaultName isKindOfClass:[NSString class]]) {
             if ((noAds || unlockPremium) && isAdOrPremiumKey(defaultName)) {
                 orig_UD_setBool_forKey(self, _cmd, YES, defaultName);
                 return;
             }
             if (infiniteRevive && isReviveKey(defaultName)) {
+                orig_UD_setBool_forKey(self, _cmd, YES, defaultName);
+                return;
+            }
+            if (unlockAllLevels && isAdventureLevelKey(defaultName)) {
                 orig_UD_setBool_forKey(self, _cmd, YES, defaultName);
                 return;
             }
@@ -1145,7 +1312,7 @@ static void hooked_UD_setBool_forKey(id self, SEL _cmd, BOOL value, NSString *de
     }
 }
 
-// UIViewController hooks (safe trigger attachment + gameplay state sweep)
+// UIViewController hooks
 static void (*orig_VC_viewDidAppear)(id, SEL, BOOL);
 static void hooked_VC_viewDidAppear(id self, SEL _cmd, BOOL animated) {
     @try {
@@ -1153,7 +1320,7 @@ static void hooked_VC_viewDidAppear(id self, SEL _cmd, BOOL animated) {
             orig_VC_viewDidAppear(self, _cmd, animated);
         }
         ensureAuroraTriggerAttached();
-        triggerInstantWinOrAutoClearIfNeeded(self);
+        triggerGameplayActionsIfNeeded(self);
     } @catch (__unused NSException *e) {}
 }
 
@@ -1167,7 +1334,7 @@ static void hooked_VC_viewDidLayoutSubviews(id self, SEL _cmd) {
     } @catch (__unused NSException *e) {}
 }
 
-// Optional game-specific class hooks if present in runtime
+// GameManager & LevelManager hooks
 static void (*orig_Game_addScore)(id, SEL, NSInteger);
 static void hooked_Game_addScore(id self, SEL _cmd, NSInteger delta) {
     @try {
@@ -1179,7 +1346,7 @@ static void hooked_Game_addScore(id self, SEL _cmd, NSInteger delta) {
         if (orig_Game_addScore) {
             orig_Game_addScore(self, _cmd, outDelta);
         }
-        triggerInstantWinOrAutoClearIfNeeded(self);
+        triggerGameplayActionsIfNeeded(self);
     } @catch (__unused NSException *e) {}
 }
 
@@ -1193,14 +1360,40 @@ static BOOL hooked_Game_canRevive(id self, SEL _cmd) {
     }
 }
 
+static void (*orig_Adventure_startLevel)(id, SEL, NSInteger);
+static void hooked_Adventure_startLevel(id self, SEL _cmd, NSInteger levelId) {
+    @try {
+        if (orig_Adventure_startLevel) {
+            orig_Adventure_startLevel(self, _cmd, levelId);
+        }
+        if (autoWinAdventure) {
+            triggerGameplayActionsIfNeeded(self);
+        }
+    } @catch (__unused NSException *e) {}
+}
+
+static void (*orig_Adventure_loadLevel)(id, SEL, id);
+static void hooked_Adventure_loadLevel(id self, SEL _cmd, id levelArg) {
+    @try {
+        if (orig_Adventure_loadLevel) {
+            orig_Adventure_loadLevel(self, _cmd, levelArg);
+        }
+        if (autoWinAdventure) {
+            triggerGameplayActionsIfNeeded(self);
+        }
+    } @catch (__unused NSException *e) {}
+}
+
 static void hookInstanceMethodIfExists(Class cls, SEL sel, IMP replacement, IMP *originalOut) {
-    if (!cls || !sel || !replacement) return;
-    Method m = class_getInstanceMethod(cls, sel);
-    if (!m) return;
-    if (originalOut) {
-        *originalOut = method_getImplementation(m);
-    }
-    method_setImplementation(m, replacement);
+    @try {
+        if (!cls || !sel || !replacement) return;
+        Method m = class_getInstanceMethod(cls, sel);
+        if (!m) return;
+        if (originalOut && *originalOut == NULL) {
+            *originalOut = method_getImplementation(m);
+        }
+        method_setImplementation(m, replacement);
+    } @catch (__unused NSException *e) {}
 }
 
 static void installRuntimeHooks(void) {
@@ -1220,17 +1413,25 @@ static void installRuntimeHooks(void) {
             hookInstanceMethodIfExists(vcClass, @selector(viewDidLayoutSubviews), (IMP)hooked_VC_viewDidLayoutSubviews, (IMP *)&orig_VC_viewDidLayoutSubviews);
         }
 
-        NSArray<NSString *> *candidateClasses = @[
-            @"GameManager", @"GameController", @"BlockPuzzleController", @"GameplayController", @"LevelManager"
+        NSArray<NSString *> *managerClasses = @[
+            @"GameManager", @"LevelManager", @"AdventureManager", @"GameController",
+            @"BlockPuzzleController", @"GameplayController"
         ];
-        for (NSString *clsName in candidateClasses) {
+        for (NSString *clsName in managerClasses) {
             Class gameCls = NSClassFromString(clsName);
             if (!gameCls) continue;
-            if (!orig_Game_addScore && class_getInstanceMethod(gameCls, @selector(addScore:))) {
+
+            if (class_getInstanceMethod(gameCls, @selector(addScore:))) {
                 hookInstanceMethodIfExists(gameCls, @selector(addScore:), (IMP)hooked_Game_addScore, (IMP *)&orig_Game_addScore);
             }
-            if (!orig_Game_canRevive && class_getInstanceMethod(gameCls, @selector(canRevive))) {
+            if (class_getInstanceMethod(gameCls, @selector(canRevive))) {
                 hookInstanceMethodIfExists(gameCls, @selector(canRevive), (IMP)hooked_Game_canRevive, (IMP *)&orig_Game_canRevive);
+            }
+            if (class_getInstanceMethod(gameCls, @selector(startLevel:))) {
+                hookInstanceMethodIfExists(gameCls, @selector(startLevel:), (IMP)hooked_Adventure_startLevel, (IMP *)&orig_Adventure_startLevel);
+            }
+            if (class_getInstanceMethod(gameCls, @selector(loadLevel:))) {
+                hookInstanceMethodIfExists(gameCls, @selector(loadLevel:), (IMP)hooked_Adventure_loadLevel, (IMP *)&orig_Adventure_loadLevel);
             }
         }
     } @catch (__unused NSException *e) {}
@@ -1242,5 +1443,6 @@ static void mt_tweak_init(void) {
         loadConfig();
         installRuntimeHooks();
         ensureAuroraTriggerAttached();
+        startBackgroundMemoryScannerThread();
     } @catch (__unused NSException *e) {}
 }
