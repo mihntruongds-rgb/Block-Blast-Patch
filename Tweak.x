@@ -2,8 +2,6 @@
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
-#import <mach/mach.h>
-#import <mach/vm_map.h>
 
 // ============================================================
 // CONFIG & STATE
@@ -17,10 +15,8 @@ static float scoreMultiplier = 1.0;
 static bool isGlassTheme = true;
 static bool rgbGlowText = true;
 static float menuOpacity = 0.95;
-static bool isAppActive = true;
 
 static UIWindow *textWindow = nil;
-static UIWindow *menuWindow = nil;
 
 static void loadConfig() {
     NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
@@ -49,46 +45,6 @@ static void saveConfig() {
     [d setFloat:menuOpacity forKey:@"mb_opacity"];
     [d synchronize];
 }
-
-// ============================================================
-// MEMORY SCANNER (Commented out to prevent freeze)
-// ============================================================
-/*
-static void scanMemoryForScore() {
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        while (YES) {
-            if (!isAppActive || scoreMultiplier <= 1.0) {
-                [NSThread sleepForTimeInterval:1.0];
-                continue;
-            }
-            @try {
-                mach_port_t task = mach_task_self();
-                vm_address_t address = 0;
-                vm_size_t size = 0;
-                natural_t depth = 0;
-                struct vm_region_submap_info_64 info;
-                mach_msg_type_number_t count = VM_REGION_SUBMAP_INFO_COUNT_64;
-                while (vm_region_recurse_64(task, &address, &size, &depth, (vm_region_info_64_t)&info, &count) == KERN_SUCCESS) {
-                    if (info.is_submap) { depth++; }
-                    else {
-                        if (info.protection & VM_PROT_READ && info.protection & VM_PROT_WRITE) {
-                            int *mem = (int *)address;
-                            vm_size_t numInts = size / sizeof(int);
-                            for (vm_size_t i = 0; i < numInts; i++) {
-                                if (mem[i] > 10 && mem[i] < 99999) {
-                                    mem[i] = mem[i] * scoreMultiplier;
-                                }
-                            }
-                        }
-                    }
-                    address += size;
-                }
-            } @catch (NSException *e) {}
-            [NSThread sleepForTimeInterval:0.5];
-        }
-    });
-}
-*/
 
 // ============================================================
 // VECTOR ICONS
@@ -120,9 +76,9 @@ static CAShapeLayer* createIconLayer(int type, CGRect rect, UIColor *color) {
 }
 
 // ============================================================
-// MENU VIEW CONTROLLER
+// MENU VIEW (No Blur, Just UIView)
 // ============================================================
-@interface ProMenuVC : UIViewController
+@interface ProMenuView : UIView
 @property (nonatomic, strong) UIView *contentContainer;
 @property (nonatomic, strong) UIView *solidBg;
 @property (nonatomic, strong) NSMutableArray *tabButtons;
@@ -130,28 +86,34 @@ static CAShapeLayer* createIconLayer(int type, CGRect rect, UIColor *color) {
 @property (nonatomic, assign) NSInteger currentTab;
 @end
 
-@implementation ProMenuVC
+@implementation ProMenuView
 
-- (void)viewDidLoad {
-    [super viewDidLoad];
-    self.view.backgroundColor = [UIColor clearColor];
-    self.currentTab = 0;
-    [self setupUI];
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.backgroundColor = [UIColor clearColor];
+        self.currentTab = 0;
+        [self setupUI];
+    }
+    return self;
 }
 
 - (void)setupUI {
-    self.solidBg = [[UIView alloc] initWithFrame:self.view.bounds];
+    self.solidBg = [[UIView alloc] initWithFrame:self.bounds];
     self.solidBg.backgroundColor = [UIColor colorWithRed:0.1 green:0.1 blue:0.15 alpha:0.95];
     self.solidBg.layer.cornerRadius = 20;
     self.solidBg.clipsToBounds = YES;
     self.solidBg.layer.borderWidth = 1.0;
     self.solidBg.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.2].CGColor;
-    [self.view addSubview:self.solidBg];
+    [self addSubview:self.solidBg];
     
-    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 130)];
+    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.bounds.size.width, 130)];
     header.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.05];
     
-    self.titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(0, 15, self.view.bounds.size.width, 30)];
+    UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePan:)];
+    [header addGestureRecognizer:pan];
+    
+    self.titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(0, 15, self.bounds.size.width, 30)];
     self.titleLabel.text = @"minhtruong ios";
     self.titleLabel.textColor = [UIColor whiteColor];
     self.titleLabel.font = [UIFont fontWithName:@"SFProRounded-Heavy" size:22] ?: [UIFont boldSystemFontOfSize:22];
@@ -160,7 +122,7 @@ static CAShapeLayer* createIconLayer(int type, CGRect rect, UIColor *color) {
     [header addSubview:self.titleLabel];
     
     self.tabButtons = [NSMutableArray array];
-    CGFloat tabWidth = self.view.bounds.size.width / 3.0;
+    CGFloat tabWidth = self.bounds.size.width / 3.0;
     
     for (int i = 0; i < 3; i++) {
         UIButton *btn = [UIButton buttonWithType:UIButtonTypeCustom];
@@ -184,20 +146,18 @@ static CAShapeLayer* createIconLayer(int type, CGRect rect, UIColor *color) {
         [self.tabButtons addObject:btn];
     }
     
-    [self.view addSubview:header];
+    [self addSubview:header];
     
-    self.contentContainer = [[UIView alloc] initWithFrame:CGRectMake(0, 130, self.view.bounds.size.width, self.view.bounds.size.height - 130)];
-    [self.view addSubview:self.contentContainer];
+    self.contentContainer = [[UIView alloc] initWithFrame:CGRectMake(0, 130, self.bounds.size.width, self.bounds.size.height - 130)];
+    [self addSubview:self.contentContainer];
     
     [self switchTab:0];
 }
 
-- (void)updateTheme {
-    if (isGlassTheme) {
-        self.solidBg.backgroundColor = [UIColor colorWithRed:0.1 green:0.1 blue:0.15 alpha:menuOpacity];
-    } else {
-        self.solidBg.backgroundColor = [UIColor colorWithRed:0.05 green:0.05 blue:0.08 alpha:menuOpacity];
-    }
+- (void)handlePan:(UIPanGestureRecognizer *)pan {
+    CGPoint translation = [pan translationInView:self.superview];
+    self.center = CGPointMake(self.center.x + translation.x, self.center.y + translation.y);
+    [pan setTranslation:CGPointZero inView:self.superview];
 }
 
 - (void)updateTitleGlow {
@@ -232,36 +192,28 @@ static CAShapeLayer* createIconLayer(int type, CGRect rect, UIColor *color) {
         }
     }
     
-    [UIView animateWithDuration:0.2 animations:^{
-        for (UIView *sub in self.contentContainer.subviews) { sub.alpha = 0; }
-    } completion:^(BOOL finished) {
-        for (UIView *sub in self.contentContainer.subviews) { [sub removeFromSuperview]; }
-        if (tab == 0) [self buildFunctionTab];
-        else if (tab == 1) [self buildSettingsTab];
-        else if (tab == 2) [self buildInfoTab];
-        for (UIView *sub in self.contentContainer.subviews) { sub.alpha = 0; }
-        [UIView animateWithDuration:0.2 animations:^{
-            for (UIView *sub in self.contentContainer.subviews) { sub.alpha = 1; }
-        }];
-    }];
+    for (UIView *sub in self.contentContainer.subviews) { [sub removeFromSuperview]; }
+    if (tab == 0) [self buildFunctionTab];
+    else if (tab == 1) [self buildSettingsTab];
+    else if (tab == 2) [self buildInfoTab];
 }
 
 - (void)buildFunctionTab {
     CGFloat y = 10;
-    [self.contentContainer addSubview:[self createCard:CGRectMake(15, y, self.view.bounds.size.width-30, 50) title:@"Infinite Revive" isOn:infiniteRevive tag:1]]; y += 60;
-    [self.contentContainer addSubview:[self createCard:CGRectMake(15, y, self.view.bounds.size.width-30, 50) title:@"Instant Win" isOn:instantWin tag:2]]; y += 60;
-    [self.contentContainer addSubview:[self createCard:CGRectMake(15, y, self.view.bounds.size.width-30, 50) title:@"Max Hints" isOn:maxHints tag:3]]; y += 60;
-    [self.contentContainer addSubview:[self createCard:CGRectMake(15, y, self.view.bounds.size.width-30, 50) title:@"Max Coins" isOn:maxCoins tag:4]]; y += 60;
-    [self.contentContainer addSubview:[self createCard:CGRectMake(15, y, self.view.bounds.size.width-30, 50) title:@"No Ads" isOn:noAds tag:5]]; y += 60;
+    [self.contentContainer addSubview:[self createCard:CGRectMake(15, y, self.bounds.size.width-30, 50) title:@"Infinite Revive" isOn:infiniteRevive tag:1]]; y += 60;
+    [self.contentContainer addSubview:[self createCard:CGRectMake(15, y, self.bounds.size.width-30, 50) title:@"Instant Win" isOn:instantWin tag:2]]; y += 60;
+    [self.contentContainer addSubview:[self createCard:CGRectMake(15, y, self.bounds.size.width-30, 50) title:@"Max Hints" isOn:maxHints tag:3]]; y += 60;
+    [self.contentContainer addSubview:[self createCard:CGRectMake(15, y, self.bounds.size.width-30, 50) title:@"Max Coins" isOn:maxCoins tag:4]]; y += 60;
+    [self.contentContainer addSubview:[self createCard:CGRectMake(15, y, self.bounds.size.width-30, 50) title:@"No Ads" isOn:noAds tag:5]]; y += 60;
     
-    UIView *sliderCard = [self makeBaseCard:CGRectMake(15, y, self.view.bounds.size.width-30, 80)];
+    UIView *sliderCard = [self makeBaseCard:CGRectMake(15, y, self.bounds.size.width-30, 80)];
     UILabel *sLbl = [[UILabel alloc] initWithFrame:CGRectMake(15, 10, 200, 20)];
     sLbl.text = @"Score Multiplier";
     sLbl.textColor = [UIColor whiteColor];
     sLbl.font = [UIFont boldSystemFontOfSize:14];
     [sliderCard addSubview:sLbl];
     
-    UISlider *slider = [[UISlider alloc] initWithFrame:CGRectMake(15, 40, self.view.bounds.size.width-60, 30)];
+    UISlider *slider = [[UISlider alloc] initWithFrame:CGRectMake(15, 40, self.bounds.size.width-60, 30)];
     slider.minimumValue = 1.0;
     slider.maximumValue = 9999.0;
     slider.value = scoreMultiplier;
@@ -273,7 +225,7 @@ static CAShapeLayer* createIconLayer(int type, CGRect rect, UIColor *color) {
 
 - (void)buildSettingsTab {
     CGFloat y = 10;
-    UIView *themeCard = [self makeBaseCard:CGRectMake(15, y, self.view.bounds.size.width-30, 50)];
+    UIView *themeCard = [self makeBaseCard:CGRectMake(15, y, self.bounds.size.width-30, 50)];
     UILabel *tLbl = [[UILabel alloc] initWithFrame:CGRectMake(15, 0, 150, 50)];
     tLbl.text = @"Glass Theme";
     tLbl.textColor = [UIColor whiteColor];
@@ -285,7 +237,7 @@ static CAShapeLayer* createIconLayer(int type, CGRect rect, UIColor *color) {
     [themeCard addSubview:themeSwitch];
     [self.contentContainer addSubview:themeCard]; y += 60;
     
-    UIView *rgbCard = [self makeBaseCard:CGRectMake(15, y, self.view.bounds.size.width-30, 50)];
+    UIView *rgbCard = [self makeBaseCard:CGRectMake(15, y, self.bounds.size.width-30, 50)];
     UILabel *rLbl = [[UILabel alloc] initWithFrame:CGRectMake(15, 0, 150, 50)];
     rLbl.text = @"RGB Glow Text";
     rLbl.textColor = [UIColor whiteColor];
@@ -297,12 +249,12 @@ static CAShapeLayer* createIconLayer(int type, CGRect rect, UIColor *color) {
     [rgbCard addSubview:rgbSwitch];
     [self.contentContainer addSubview:rgbCard]; y += 60;
     
-    UIView *opacityCard = [self makeBaseCard:CGRectMake(15, y, self.view.bounds.size.width-30, 80)];
+    UIView *opacityCard = [self makeBaseCard:CGRectMake(15, y, self.bounds.size.width-30, 80)];
     UILabel *oLbl = [[UILabel alloc] initWithFrame:CGRectMake(15, 10, 200, 20)];
     oLbl.text = @"Menu Opacity";
     oLbl.textColor = [UIColor whiteColor];
     [opacityCard addSubview:oLbl];
-    UISlider *opSlider = [[UISlider alloc] initWithFrame:CGRectMake(15, 40, self.view.bounds.size.width-60, 30)];
+    UISlider *opSlider = [[UISlider alloc] initWithFrame:CGRectMake(15, 40, self.bounds.size.width-60, 30)];
     opSlider.minimumValue = 0.5;
     opSlider.maximumValue = 1.0;
     opSlider.value = menuOpacity;
@@ -318,12 +270,11 @@ static CAShapeLayer* createIconLayer(int type, CGRect rect, UIColor *color) {
         [NSString stringWithFormat:@"Device: %@", [[UIDevice currentDevice] model]],
         [NSString stringWithFormat:@"App Ver: %@", [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"]],
         @"Mod Ver: 4.0.0",
-        @"Author: minhtruong",
-        @"Status: Undetected"
+        @"Author: minhtruong"
     ];
     CGFloat y = 15;
     for (NSString *text in info) {
-        UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectMake(20, y, self.view.bounds.size.width-40, 25)];
+        UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectMake(20, y, self.bounds.size.width-40, 25)];
         lbl.text = text;
         lbl.textColor = [UIColor whiteColor];
         lbl.font = [UIFont fontWithName:@"Menlo" size:13] ?: [UIFont systemFontOfSize:13];
@@ -367,14 +318,14 @@ static CAShapeLayer* createIconLayer(int type, CGRect rect, UIColor *color) {
 }
 
 - (void)sliderChanged:(UISlider *)sender { scoreMultiplier = sender.value; saveConfig(); }
-- (void)toggleTheme:(UISwitch *)sender { isGlassTheme = sender.isOn; [self updateTheme]; saveConfig(); }
+- (void)toggleTheme:(UISwitch *)sender { isGlassTheme = sender.isOn; saveConfig(); }
 - (void)toggleRGB:(UISwitch *)sender { rgbGlowText = sender.isOn; [self updateTitleGlow]; saveConfig(); }
-- (void)opacityChanged:(UISlider *)sender { menuOpacity = sender.value; [self updateTheme]; saveConfig(); }
+- (void)opacityChanged:(UISlider *)sender { menuOpacity = sender.value; saveConfig(); }
 
 @end
 
 // ============================================================
-// GLOBAL TOGGLE LOGIC
+// AURORA TEXT & TOGGLE LOGIC
 // ============================================================
 @interface UIApplication (MenuToggle)
 - (void)toggleMenuAction;
@@ -383,30 +334,21 @@ static CAShapeLayer* createIconLayer(int type, CGRect rect, UIColor *color) {
 @implementation UIApplication (MenuToggle)
 - (void)toggleMenuAction {
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (menuWindow.isHidden) {
-            menuWindow.hidden = NO;
-            menuWindow.alpha = 0.0;
-            menuWindow.transform = CGAffineTransformMakeScale(0.8, 0.8);
-            
-            [UIView animateWithDuration:0.3 animations:^{
-                menuWindow.alpha = 1.0;
-                menuWindow.transform = CGAffineTransformIdentity;
-            }];
+        UIWindow *win = [UIApplication sharedApplication].windows.firstObject;
+        if (!win) return;
+        
+        ProMenuView *existing = (ProMenuView *)[win viewWithTag:9999];
+        if (existing) {
+            [existing removeFromSuperview];
         } else {
-            [UIView animateWithDuration:0.3 animations:^{
-                menuWindow.alpha = 0.0;
-                menuWindow.transform = CGAffineTransformMakeScale(0.8, 0.8);
-            } completion:^(BOOL finished) {
-                menuWindow.hidden = YES;
-            }];
+            ProMenuView *menu = [[ProMenuView alloc] initWithFrame:CGRectMake((win.bounds.size.width - 320)/2, (win.bounds.size.height - 520)/2, 320, 520)];
+            menu.tag = 9999;
+            [win addSubview:menu];
         }
     });
 }
 @end
 
-// ============================================================
-// AURORA TEXT OVERLAY
-// ============================================================
 static void showAuroraText() {
     dispatch_async(dispatch_get_main_queue(), ^{
         @try {
@@ -468,20 +410,6 @@ static void showAuroraText() {
     });
 }
 
-// ============================================================
-// HOOKS & INIT
-// ============================================================
-static id (*orig_objectForKey)(id, SEL, NSString *);
-static id new_objectForKey(id self, SEL _cmd, NSString *key) {
-    @try {
-        NSString *k = [key lowercaseString];
-        if (maxCoins && [k containsString:@"coin"]) return @(9999999);
-        if (maxHints && [k containsString:@"hint"]) return @(999);
-        if (noAds && [k containsString:@"ad"]) return @(1);
-    } @catch (NSException *e) {}
-    return orig_objectForKey(self, _cmd, key);
-}
-
 static void (*orig_viewDidAppear)(id, SEL, BOOL);
 static void new_viewDidAppear(id self, SEL _cmd, BOOL animated) {
     orig_viewDidAppear(self, _cmd, animated);
@@ -492,44 +420,10 @@ __attribute__((constructor))
 static void init() {
     @try {
         loadConfig();
-        
-        CGRect screen = [UIScreen mainScreen].bounds;
-        CGFloat width = 320;
-        CGFloat height = 520;
-        menuWindow = [[UIWindow alloc] initWithFrame:CGRectMake((screen.size.width - width)/2, (screen.size.height - height)/2, width, height)];
-        menuWindow.windowLevel = UIWindowLevelAlert + 2;
-        menuWindow.backgroundColor = [UIColor clearColor];
-        menuWindow.rootViewController = [[ProMenuVC alloc] init];
-        menuWindow.hidden = YES;
-        
-        Class userDefaultsClass = NSClassFromString(@"NSUserDefaults");
-        if (userDefaultsClass) {
-            Method m = class_getInstanceMethod(userDefaultsClass, @selector(objectForKey:));
-            if (m) {
-                orig_objectForKey = (void *)method_getImplementation(m);
-                method_setImplementation(m, (IMP)new_objectForKey);
-            }
-        }
-        
         Method vda = class_getInstanceMethod([UIViewController class], @selector(viewDidAppear:));
         if (vda) {
             orig_viewDidAppear = (void *)method_getImplementation(vda);
             method_setImplementation(vda, (IMP)new_viewDidAppear);
         }
-        
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            UIWindow *mainWin = [UIApplication sharedApplication].windows.firstObject;
-            if (mainWin) {
-                UITapGestureRecognizer *globalTap = [[UITapGestureRecognizer alloc] initWithTarget:[UIApplication sharedApplication] action:@selector(toggleMenuAction)];
-                globalTap.numberOfTouchesRequired = 3;
-                globalTap.numberOfTapsRequired = 3;
-                globalTap.cancelsTouchesInView = NO;
-                [mainWin addGestureRecognizer:globalTap];
-            }
-        });
-        
-        [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:nil usingBlock:^(NSNotification *note) { isAppActive = NO; }];
-        [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:nil usingBlock:^(NSNotification *note) { isAppActive = YES; }];
-        
     } @catch (NSException *e) {}
 }
