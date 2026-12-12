@@ -5,6 +5,7 @@
 #import <objc/message.h>
 #import <mach/mach.h>
 #import <mach/vm_map.h>
+#import <mach/mach_vm.h>
 #import <math.h>
 
 // ============================================================
