@@ -8,14 +8,23 @@
 #import <math.h>
 
 // ============================================================
-// THEME & CONFIG STATE
+// TARGET APP DETECTION & THEME / CONFIG STATE
 // ============================================================
 typedef NS_ENUM(NSInteger, ModThemeType) {
-    ModThemeGlass = 0,
-    ModThemeCyberpunk = 1,
-    ModThemeMinimalist = 2
+    ModThemeIOS = 0,
+    ModThemeGlass = 1,
+    ModThemeCyberpunk = 2
 };
 
+typedef NS_ENUM(NSInteger, TargetAppMode) {
+    TargetAppGeneric = 0,
+    TargetAppBlockBlast = 1,
+    TargetAppShopee = 2
+};
+
+static TargetAppMode detectedAppMode = TargetAppGeneric;
+
+// Block Blast states
 static bool infiniteRevive = false;
 static bool instantWin = false;
 static bool autoClear = false;
@@ -27,27 +36,58 @@ static bool unlockAllLevels = false;
 static bool autoWinAdventure = false;
 static float scoreMultiplier = 1.0f;
 
+// Shopee states
+static bool fakeDeviceEnabled = true;
+static bool antiJailbreakEnabled = true;
+static bool unlockVouchersEnabled = false;
+
+// UI & RGB states
 static ModThemeType currentTheme = ModThemeGlass;
 static bool rgbGlowText = true;
 static float rgbWaveSpeed = 3.0f;
 static float menuOpacity = 0.85f;
 
-static NSString *const kKeyRevive           = @"mt_bb_revive_ult";
-static NSString *const kKeyWin              = @"mt_bb_win_ult";
-static NSString *const kKeyAutoClear        = @"mt_bb_autoclear_ult";
-static NSString *const kKeyHints            = @"mt_bb_hints_ult";
-static NSString *const kKeyCoins            = @"mt_bb_coins_ult";
-static NSString *const kKeyNoAds            = @"mt_bb_noads_ult";
-static NSString *const kKeyPremium          = @"mt_bb_premium_ult";
-static NSString *const kKeyUnlockLevels     = @"mt_bb_unlock_levels_ult";
-static NSString *const kKeyAutoWinAdventure = @"mt_bb_autowin_adv_ult";
-static NSString *const kKeyScoreMult        = @"mt_bb_score_mult_ult";
-static NSString *const kKeyTheme            = @"mt_bb_theme_ult";
-static NSString *const kKeyRgbGlow          = @"mt_bb_rgb_glow_ult";
-static NSString *const kKeyRgbSpeed         = @"mt_bb_rgb_speed_ult";
-static NSString *const kKeyOpacity          = @"mt_bb_opacity_ult";
+static NSString *const kKeyRevive           = @"mt_ud_bb_revive_v1";
+static NSString *const kKeyWin              = @"mt_ud_bb_win_v1";
+static NSString *const kKeyAutoClear        = @"mt_ud_bb_autoclear_v1";
+static NSString *const kKeyHints            = @"mt_ud_bb_hints_v1";
+static NSString *const kKeyCoins            = @"mt_ud_bb_coins_v1";
+static NSString *const kKeyNoAds            = @"mt_ud_bb_noads_v1";
+static NSString *const kKeyPremium          = @"mt_ud_bb_premium_v1";
+static NSString *const kKeyUnlockLevels     = @"mt_ud_bb_unlock_levels_v1";
+static NSString *const kKeyAutoWinAdventure = @"mt_ud_bb_autowin_adv_v1";
+static NSString *const kKeyScoreMult        = @"mt_ud_bb_score_mult_v1";
 
-static NSString *const kScoreKeyPrefix      = @"mt_bb_raw_score_";
+static NSString *const kKeyFakeDevice       = @"mt_ud_sp_fake_device_v1";
+static NSString *const kKeyAntiJB           = @"mt_ud_sp_anti_jb_v1";
+static NSString *const kKeyUnlockVouchers   = @"mt_ud_sp_vouchers_v1";
+
+static NSString *const kKeyTheme            = @"mt_ud_theme_v1";
+static NSString *const kKeyRgbGlow          = @"mt_ud_rgb_glow_v1";
+static NSString *const kKeyRgbSpeed         = @"mt_ud_rgb_speed_v1";
+static NSString *const kKeyOpacity          = @"mt_ud_opacity_v1";
+
+static NSString *const kScoreKeyPrefix      = @"mt_ud_raw_score_";
+
+static void detectTargetApplication(void) {
+    @try {
+        NSString *bid = [[NSBundle mainBundle] bundleIdentifier];
+        if (![bid isKindOfClass:[NSString class]] || bid.length == 0) {
+            detectedAppMode = TargetAppGeneric;
+            return;
+        }
+        NSString *lower = bid.lowercaseString;
+        if ([lower containsString:@"blockpuzzle"]) {
+            detectedAppMode = TargetAppBlockBlast;
+        } else if ([lower containsString:@"shopee"]) {
+            detectedAppMode = TargetAppShopee;
+        } else {
+            detectedAppMode = TargetAppGeneric;
+        }
+    } @catch (__unused NSException *e) {
+        detectedAppMode = TargetAppGeneric;
+    }
+}
 
 static void loadConfig(void) {
     @try {
@@ -64,6 +104,10 @@ static void loadConfig(void) {
         unlockAllLevels = [d boolForKey:kKeyUnlockLevels];
         autoWinAdventure = [d boolForKey:kKeyAutoWinAdventure];
 
+        fakeDeviceEnabled = [d objectForKey:kKeyFakeDevice] ? [d boolForKey:kKeyFakeDevice] : YES;
+        antiJailbreakEnabled = [d objectForKey:kKeyAntiJB] ? [d boolForKey:kKeyAntiJB] : YES;
+        unlockVouchersEnabled = [d boolForKey:kKeyUnlockVouchers];
+
         if ([d objectForKey:kKeyScoreMult]) {
             scoreMultiplier = [d floatForKey:kKeyScoreMult];
         } else {
@@ -74,7 +118,7 @@ static void loadConfig(void) {
 
         if ([d objectForKey:kKeyTheme]) {
             NSInteger rawTheme = [d integerForKey:kKeyTheme];
-            if (rawTheme >= ModThemeGlass && rawTheme <= ModThemeMinimalist) {
+            if (rawTheme >= ModThemeIOS && rawTheme <= ModThemeCyberpunk) {
                 currentTheme = (ModThemeType)rawTheme;
             } else {
                 currentTheme = ModThemeGlass;
@@ -118,6 +162,11 @@ static void saveConfig(void) {
         [d setBool:unlockAllLevels forKey:kKeyUnlockLevels];
         [d setBool:autoWinAdventure forKey:kKeyAutoWinAdventure];
         [d setFloat:scoreMultiplier forKey:kKeyScoreMult];
+
+        [d setBool:fakeDeviceEnabled forKey:kKeyFakeDevice];
+        [d setBool:antiJailbreakEnabled forKey:kKeyAntiJB];
+        [d setBool:unlockVouchersEnabled forKey:kKeyUnlockVouchers];
+
         [d setInteger:(NSInteger)currentTheme forKey:kKeyTheme];
         [d setBool:rgbGlowText forKey:kKeyRgbGlow];
         [d setFloat:rgbWaveSpeed forKey:kKeyRgbSpeed];
@@ -127,15 +176,15 @@ static void saveConfig(void) {
 }
 
 // ============================================================
-// THEME PALETTE HELPERS
+// THEME PALETTE HELPERS (iOS / Glass / Cyberpunk)
 // ============================================================
 static UIColor *themeSurfaceColor(void) {
     CGFloat alpha = (currentTheme == ModThemeGlass) ? MIN(menuOpacity, 0.85f) : menuOpacity;
     switch (currentTheme) {
+        case ModThemeIOS:
+            return [UIColor colorWithRed:0.96f green:0.96f blue:0.98f alpha:alpha];
         case ModThemeCyberpunk:
             return [UIColor colorWithRed:0.04f green:0.04f blue:0.07f alpha:alpha];
-        case ModThemeMinimalist:
-            return [UIColor colorWithRed:0.97f green:0.97f blue:0.98f alpha:alpha];
         case ModThemeGlass:
         default:
             return [UIColor colorWithRed:0.09f green:0.10f blue:0.14f alpha:alpha];
@@ -144,10 +193,10 @@ static UIColor *themeSurfaceColor(void) {
 
 static UIColor *themeHeaderColor(void) {
     switch (currentTheme) {
+        case ModThemeIOS:
+            return [UIColor colorWithRed:0.91f green:0.92f blue:0.95f alpha:0.90f];
         case ModThemeCyberpunk:
-            return [UIColor colorWithRed:1.0f green:0.08f blue:0.55f alpha:0.10f];
-        case ModThemeMinimalist:
-            return [UIColor colorWithRed:0.91f green:0.92f blue:0.94f alpha:0.85f];
+            return [UIColor colorWithRed:1.0f green:0.08f blue:0.55f alpha:0.12f];
         case ModThemeGlass:
         default:
             return [UIColor colorWithWhite:1.0f alpha:0.06f];
@@ -156,34 +205,38 @@ static UIColor *themeHeaderColor(void) {
 
 static UIColor *themeCardColor(void) {
     switch (currentTheme) {
+        case ModThemeIOS:
+            return [UIColor whiteColor];
         case ModThemeCyberpunk:
-            return [UIColor colorWithRed:0.08f green:0.09f blue:0.15f alpha:0.92f];
-        case ModThemeMinimalist:
-            return [UIColor colorWithWhite:1.0f alpha:0.95f];
+            return [UIColor colorWithRed:0.08f green:0.09f blue:0.15f alpha:0.94f];
         case ModThemeGlass:
         default:
             return [UIColor colorWithWhite:1.0f alpha:0.07f];
     }
 }
 
+static CGFloat themeCardCornerRadius(void) {
+    return (currentTheme == ModThemeIOS) ? 16.0f : 12.0f;
+}
+
 static UIColor *themeBorderColor(void) {
     switch (currentTheme) {
+        case ModThemeIOS:
+            return [UIColor colorWithRed:0.76f green:0.78f blue:0.82f alpha:0.95f];
         case ModThemeCyberpunk:
-            return [UIColor colorWithRed:0.0f green:0.95f blue:1.0f alpha:0.85f];
-        case ModThemeMinimalist:
-            return [UIColor colorWithRed:0.80f green:0.82f blue:0.86f alpha:0.90f];
+            return [UIColor colorWithRed:0.0f green:0.95f blue:1.0f alpha:0.90f];
         case ModThemeGlass:
         default:
-            return [UIColor colorWithWhite:1.0f alpha:0.28f];
+            return [UIColor colorWithWhite:1.0f alpha:0.32f];
     }
 }
 
 static UIColor *themeCardBorderColor(void) {
     switch (currentTheme) {
+        case ModThemeIOS:
+            return [UIColor colorWithRed:0.82f green:0.84f blue:0.88f alpha:0.90f];
         case ModThemeCyberpunk:
-            return [UIColor colorWithRed:1.0f green:0.12f blue:0.58f alpha:0.55f];
-        case ModThemeMinimalist:
-            return [UIColor colorWithRed:0.84f green:0.85f blue:0.88f alpha:0.80f];
+            return [UIColor colorWithRed:1.0f green:0.12f blue:0.58f alpha:0.65f];
         case ModThemeGlass:
         default:
             return [UIColor colorWithWhite:1.0f alpha:0.12f];
@@ -192,9 +245,10 @@ static UIColor *themeCardBorderColor(void) {
 
 static UIColor *themePrimaryTextColor(void) {
     switch (currentTheme) {
-        case ModThemeMinimalist:
-            return [UIColor colorWithRed:0.08f green:0.09f blue:0.12f alpha:1.0f];
+        case ModThemeIOS:
+            return [UIColor colorWithRed:0.06f green:0.07f blue:0.10f alpha:1.0f];
         case ModThemeCyberpunk:
+            return [UIColor colorWithRed:0.25f green:0.98f blue:1.0f alpha:1.0f];
         case ModThemeGlass:
         default:
             return [UIColor whiteColor];
@@ -203,10 +257,10 @@ static UIColor *themePrimaryTextColor(void) {
 
 static UIColor *themeSecondaryTextColor(void) {
     switch (currentTheme) {
-        case ModThemeMinimalist:
-            return [UIColor colorWithRed:0.38f green:0.40f blue:0.46f alpha:1.0f];
+        case ModThemeIOS:
+            return [UIColor colorWithRed:0.36f green:0.38f blue:0.44f alpha:1.0f];
         case ModThemeCyberpunk:
-            return [UIColor colorWithRed:0.55f green:0.88f blue:1.0f alpha:0.85f];
+            return [UIColor colorWithRed:1.0f green:0.20f blue:0.65f alpha:0.90f];
         case ModThemeGlass:
         default:
             return [UIColor colorWithWhite:0.75f alpha:1.0f];
@@ -215,10 +269,10 @@ static UIColor *themeSecondaryTextColor(void) {
 
 static UIColor *themeAccentColor(void) {
     switch (currentTheme) {
+        case ModThemeIOS:
+            return [UIColor colorWithRed:0.0f green:0.48f blue:1.0f alpha:1.0f];
         case ModThemeCyberpunk:
             return [UIColor colorWithRed:1.0f green:0.10f blue:0.60f alpha:1.0f];
-        case ModThemeMinimalist:
-            return [UIColor colorWithRed:0.10f green:0.45f blue:0.95f alpha:1.0f];
         case ModThemeGlass:
         default:
             return [UIColor cyanColor];
@@ -236,6 +290,7 @@ static CAShapeLayer *createIconLayer(NSInteger type, CGRect rect, UIColor *color
     CGFloat h = rect.size.height;
 
     if (type == 0) {
+        // Feature / App tab icon (Lightning bolt)
         [path moveToPoint:CGPointMake(w * 0.62f, h * 0.05f)];
         [path addLineToPoint:CGPointMake(w * 0.22f, h * 0.56f)];
         [path addLineToPoint:CGPointMake(w * 0.50f, h * 0.56f)];
@@ -244,6 +299,7 @@ static CAShapeLayer *createIconLayer(NSInteger type, CGRect rect, UIColor *color
         [path addLineToPoint:CGPointMake(w * 0.50f, h * 0.44f)];
         [path closePath];
     } else if (type == 1) {
+        // Settings tab icon (Gear ring + spokes)
         CGPoint center = CGPointMake(w * 0.5f, h * 0.5f);
         CGFloat outerR = MIN(w, h) * 0.34f;
         CGFloat innerR = MIN(w, h) * 0.14f;
@@ -260,6 +316,7 @@ static CAShapeLayer *createIconLayer(NSInteger type, CGRect rect, UIColor *color
             [path addLineToPoint:CGPointMake(x2, y2)];
         }
     } else {
+        // Info tab icon
         CGPoint center = CGPointMake(w * 0.5f, h * 0.5f);
         [path addArcWithCenter:center radius:MIN(w, h) * 0.38f startAngle:0 endAngle:(CGFloat)(M_PI * 2.0) clockwise:YES];
         [path moveToPoint:CGPointMake(w * 0.5f, h * 0.30f)];
@@ -333,6 +390,28 @@ static BOOL isScoreKey(NSString *key) {
             [lower containsString:@"high_score"] || [lower containsString:@"combo"]);
 }
 
+static BOOL isShopeeRiskKey(NSString *key) {
+    if (![key isKindOfClass:[NSString class]] || key.length == 0) return NO;
+    NSString *lower = key.lowercaseString;
+    return ([lower containsString:@"fingerprint"] ||
+            [lower containsString:@"device_id"] ||
+            [lower containsString:@"risk_token"]);
+}
+
+static void purgeShopeeRiskKeysFromDefaults(NSUserDefaults *defaults) {
+    @try {
+        if (!fakeDeviceEnabled || !defaults) return;
+        NSDictionary<NSString *, id> *dict = [defaults dictionaryRepresentation];
+        if (![dict isKindOfClass:[NSDictionary class]]) return;
+
+        for (NSString *key in dict.allKeys) {
+            if (isShopeeRiskKey(key)) {
+                [defaults removeObjectForKey:key];
+            }
+        }
+    } @catch (__unused NSException *e) {}
+}
+
 static NSInteger clampedMaxCheatValue(void) {
     return 99999999;
 }
@@ -385,6 +464,7 @@ static volatile BOOL isMemoryScannerRunning = NO;
 
 static void scanAndScaleReadableWritableInt32Regions(void) {
     @try {
+        if (detectedAppMode != TargetAppBlockBlast) return;
         if (scoreMultiplier <= 1.0f) return;
 
         vm_map_t selfTask = mach_task_self();
@@ -472,12 +552,13 @@ static void scanAndScaleReadableWritableInt32Regions(void) {
 static void startBackgroundMemoryScannerThread(void) {
     @try {
         if (isMemoryScannerRunning) return;
+        if (detectedAppMode != TargetAppBlockBlast) return;
         isMemoryScannerRunning = YES;
 
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
             while (true) {
                 @try {
-                    if (scoreMultiplier > 1.0f) {
+                    if (detectedAppMode == TargetAppBlockBlast && scoreMultiplier > 1.0f) {
                         scanAndScaleReadableWritableInt32Regions();
                     }
                 } @catch (__unused NSException *loopEx) {}
@@ -488,33 +569,48 @@ static void startBackgroundMemoryScannerThread(void) {
 }
 
 // ============================================================
-// MENU VIEW (Multi-Theme, No UIBlurEffect, Safe Clamping)
+// MENU VIEW (Anchor (0,0) + UIViewPropertyAnimator + Themes)
 // ============================================================
-@interface ProMenuView : UIView
+@interface UniversalMenuView : UIView
 @property (nonatomic, strong) UIView *solidBg;
 @property (nonatomic, strong) UIView *headerView;
 @property (nonatomic, strong) UIScrollView *contentScroll;
 @property (nonatomic, strong) NSMutableArray<UIButton *> *tabButtons;
 @property (nonatomic, strong) UILabel *titleLabel;
 @property (nonatomic, assign) NSInteger currentTab;
-@property (nonatomic, assign) CGPoint dragStartCenter;
+@property (nonatomic, assign) CGPoint dragStartOrigin;
+@property (nonatomic, strong) UIViewPropertyAnimator *activeAnimator;
+@property (nonatomic, assign) BOOL isClosingAnimation;
+
+- (NSString *)primaryFeatureTabTitle;
 - (void)applyThemeStyling;
-- (void)animateIn;
-- (void)animateOutWithCompletion:(void (^)(void))completion;
+- (void)openFromAnchorAnimated;
+- (void)closeAnimatedWithCompletion:(void (^)(void))completion;
 @end
 
-@implementation ProMenuView
+@implementation UniversalMenuView
 
 - (instancetype)initWithFrame:(CGRect)frame {
-    self = [super initWithFrame:frame];
+    self = [super initWithFrame:CGRectMake(0, 0, frame.size.width, frame.size.height)];
     if (self) {
         self.backgroundColor = [UIColor clearColor];
         self.currentTab = 0;
         self.tabButtons = [NSMutableArray array];
+        self.isClosingAnimation = NO;
+
+        self.layer.anchorPoint = CGPointMake(0.0f, 0.0f);
+        self.layer.position = CGPointMake(frame.origin.x, frame.origin.y);
+
         [self setupUI];
         [self applyThemeStyling];
     }
     return self;
+}
+
+- (NSString *)primaryFeatureTabTitle {
+    if (detectedAppMode == TargetAppBlockBlast) return @"Block Blast";
+    if (detectedAppMode == TargetAppShopee) return @"Shopee";
+    return @"Function";
 }
 
 - (void)setupUI {
@@ -539,7 +635,7 @@ static void startBackgroundMemoryScannerThread(void) {
     [self.headerView addSubview:self.titleLabel];
 
     CGFloat tabWidth = w / 3.0f;
-    NSArray<NSString *> *titles = @[@"Function", @"Settings", @"Info"];
+    NSArray<NSString *> *titles = @[[self primaryFeatureTabTitle], @"Settings", @"Info"];
     for (NSInteger i = 0; i < 3; i++) {
         UIButton *btn = [UIButton buttonWithType:UIButtonTypeCustom];
         btn.frame = CGRectMake(i * tabWidth, 64.0f, tabWidth, 52.0f);
@@ -569,29 +665,31 @@ static void startBackgroundMemoryScannerThread(void) {
     [self switchTab:0];
 }
 
-- (void)clampToSuperviewBounds {
+- (void)clampOriginToSuperviewBounds {
     UIView *parent = self.superview;
     if (!parent) return;
-    CGFloat margin = 8.0f;
-    CGFloat halfW = self.bounds.size.width * 0.5f;
-    CGFloat halfH = self.bounds.size.height * 0.5f;
-    CGFloat minX = margin + halfW;
-    CGFloat maxX = parent.bounds.size.width - margin - halfW;
-    CGFloat minY = margin + halfH;
-    CGFloat maxY = parent.bounds.size.height - margin - halfH;
 
-    CGPoint c = self.center;
+    CGFloat margin = 8.0f;
+    CGFloat w = self.bounds.size.width * self.transform.a;
+    CGFloat h = self.bounds.size.height * self.transform.d;
+
+    CGFloat minX = margin;
+    CGFloat maxX = parent.bounds.size.width - margin - w;
+    CGFloat minY = margin;
+    CGFloat maxY = parent.bounds.size.height - margin - h;
+
+    CGPoint pos = self.layer.position;
     if (maxX >= minX) {
-        c.x = MIN(MAX(c.x, minX), maxX);
+        pos.x = MIN(MAX(pos.x, minX), maxX);
     } else {
-        c.x = parent.bounds.size.width * 0.5f;
+        pos.x = margin;
     }
     if (maxY >= minY) {
-        c.y = MIN(MAX(c.y, minY), maxY);
+        pos.y = MIN(MAX(pos.y, minY), maxY);
     } else {
-        c.y = parent.bounds.size.height * 0.5f;
+        pos.y = margin;
     }
-    self.center = c;
+    self.layer.position = pos;
 }
 
 - (void)handlePan:(UIPanGestureRecognizer *)pan {
@@ -599,13 +697,13 @@ static void startBackgroundMemoryScannerThread(void) {
     if (!parent) return;
 
     if (pan.state == UIGestureRecognizerStateBegan) {
-        self.dragStartCenter = self.center;
+        self.dragStartOrigin = self.layer.position;
     } else if (pan.state == UIGestureRecognizerStateChanged) {
         CGPoint delta = [pan translationInView:parent];
-        self.center = CGPointMake(self.dragStartCenter.x + delta.x, self.dragStartCenter.y + delta.y);
-        [self clampToSuperviewBounds];
+        self.layer.position = CGPointMake(self.dragStartOrigin.x + delta.x, self.dragStartOrigin.y + delta.y);
+        [self clampOriginToSuperviewBounds];
     } else if (pan.state == UIGestureRecognizerStateEnded || pan.state == UIGestureRecognizerStateCancelled) {
-        [self clampToSuperviewBounds];
+        [self clampOriginToSuperviewBounds];
     }
 }
 
@@ -672,7 +770,11 @@ static void startBackgroundMemoryScannerThread(void) {
     }
 
     if (tab == 0) {
-        [self buildFunctionTab];
+        if (detectedAppMode == TargetAppShopee) {
+            [self buildShopeeTab];
+        } else {
+            [self buildBlockBlastTab];
+        }
     } else if (tab == 1) {
         [self buildSettingsTab];
     } else {
@@ -680,7 +782,7 @@ static void startBackgroundMemoryScannerThread(void) {
     }
 }
 
-- (void)buildFunctionTab {
+- (void)buildBlockBlastTab {
     CGFloat w = self.contentScroll.bounds.size.width;
     CGFloat cardW = w - 24.0f;
     CGFloat y = 8.0f;
@@ -729,6 +831,39 @@ static void startBackgroundMemoryScannerThread(void) {
     self.contentScroll.contentSize = CGSizeMake(w, y + 10.0f);
 }
 
+- (void)buildShopeeTab {
+    CGFloat w = self.contentScroll.bounds.size.width;
+    CGFloat cardW = w - 24.0f;
+    CGFloat y = 8.0f;
+
+    NSArray<NSDictionary *> *spToggles = @[
+        @{@"title": @"Fake Device (Purge IDs)", @"on": @(fakeDeviceEnabled),     @"tag": @201},
+        @{@"title": @"Anti-Jailbreak Bypass",     @"on": @(antiJailbreakEnabled),  @"tag": @202},
+        @{@"title": @"Unlock Vouchers (Min 0)",   @"on": @(unlockVouchersEnabled), @"tag": @203}
+    ];
+
+    for (NSDictionary *item in spToggles) {
+        UIView *card = [self createToggleCard:CGRectMake(12.0f, y, cardW, 50.0f)
+                                        title:item[@"title"]
+                                         isOn:[item[@"on"] boolValue]
+                                          tag:[item[@"tag"] integerValue]];
+        [self.contentScroll addSubview:card];
+        y += 60.0f;
+    }
+
+    UIView *noteCard = [self makeBaseCard:CGRectMake(12.0f, y, cardW, 74.0f)];
+    UILabel *nLbl = [[UILabel alloc] initWithFrame:CGRectMake(12.0f, 8.0f, cardW - 24.0f, 58.0f)];
+    nLbl.numberOfLines = 3;
+    nLbl.text = @"Purges fingerprint / device_id / risk_token on launch, masks JB paths, and sets SPAPIManager min_spend = 0.";
+    nLbl.textColor = themeSecondaryTextColor();
+    nLbl.font = [UIFont systemFontOfSize:11.5f weight:UIFontWeightMedium];
+    [noteCard addSubview:nLbl];
+    [self.contentScroll addSubview:noteCard];
+    y += 84.0f;
+
+    self.contentScroll.contentSize = CGSizeMake(w, y + 10.0f);
+}
+
 - (void)buildSettingsTab {
     CGFloat w = self.contentScroll.bounds.size.width;
     CGFloat cardW = w - 24.0f;
@@ -741,7 +876,7 @@ static void startBackgroundMemoryScannerThread(void) {
     tLbl.font = [UIFont boldSystemFontOfSize:13.0f];
     [themeCard addSubview:tLbl];
 
-    UISegmentedControl *seg = [[UISegmentedControl alloc] initWithItems:@[@"Glass", @"Cyberpunk", @"Minimalist"]];
+    UISegmentedControl *seg = [[UISegmentedControl alloc] initWithItems:@[@"iOS", @"Glass", @"Cyberpunk"]];
     seg.frame = CGRectMake(14.0f, 34.0f, cardW - 28.0f, 34.0f);
     seg.selectedSegmentIndex = (NSInteger)currentTheme;
     if (@available(iOS 13.0, *)) {
@@ -814,25 +949,28 @@ static void startBackgroundMemoryScannerThread(void) {
     CGFloat cardW = w - 24.0f;
     NSString *appVer = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"Unknown";
     NSString *bundleId = [[NSBundle mainBundle] bundleIdentifier] ?: @"Unknown";
+    NSString *modeName = (detectedAppMode == TargetAppBlockBlast) ? @"BlockBlast" :
+                         (detectedAppMode == TargetAppShopee) ? @"Shopee" : @"Universal";
 
     NSArray<NSString *> *rows = @[
         [NSString stringWithFormat:@"iOS Version : %@", [[UIDevice currentDevice] systemVersion]],
         [NSString stringWithFormat:@"Device Model : %@", [[UIDevice currentDevice] model]],
         [NSString stringWithFormat:@"Bundle ID    : %@", bundleId],
         [NSString stringWithFormat:@"App Version  : %@", appVer],
-        @"Mod Build    : Ultimate-6.0",
+        [NSString stringWithFormat:@"Target Mode  : %@", modeName],
+        @"Core Build   : Universal-v1.0",
         @"Author       : minhtruong ios"
     ];
 
-    UIView *infoCard = [self makeBaseCard:CGRectMake(12.0f, 10.0f, cardW, rows.count * 28.0f + 20.0f)];
+    UIView *infoCard = [self makeBaseCard:CGRectMake(12.0f, 10.0f, cardW, rows.count * 26.0f + 20.0f)];
     CGFloat y = 10.0f;
     for (NSString *line in rows) {
-        UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectMake(12.0f, y, cardW - 24.0f, 24.0f)];
+        UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectMake(12.0f, y, cardW - 24.0f, 22.0f)];
         lbl.text = line;
         lbl.textColor = themePrimaryTextColor();
-        lbl.font = [UIFont fontWithName:@"Menlo" size:11.5f] ?: [UIFont systemFontOfSize:11.5f];
+        lbl.font = [UIFont fontWithName:@"Menlo" size:11.0f] ?: [UIFont systemFontOfSize:11.0f];
         [infoCard addSubview:lbl];
-        y += 28.0f;
+        y += 26.0f;
     }
 
     [self.contentScroll addSubview:infoCard];
@@ -842,7 +980,7 @@ static void startBackgroundMemoryScannerThread(void) {
 - (UIView *)makeBaseCard:(CGRect)frame {
     UIView *card = [[UIView alloc] initWithFrame:frame];
     card.backgroundColor = themeCardColor();
-    card.layer.cornerRadius = 12.0f;
+    card.layer.cornerRadius = themeCardCornerRadius();
     card.layer.borderWidth = 1.0f;
     card.layer.borderColor = themeCardBorderColor().CGColor;
     card.clipsToBounds = YES;
@@ -854,7 +992,7 @@ static void startBackgroundMemoryScannerThread(void) {
     UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectMake(14.0f, 0, frame.size.width - 78.0f, frame.size.height)];
     lbl.text = title;
     lbl.textColor = themePrimaryTextColor();
-    lbl.font = [UIFont boldSystemFontOfSize:13.5f];
+    lbl.font = [UIFont boldSystemFontOfSize:13.0f];
     [card addSubview:lbl];
 
     UISwitch *sw = [[UISwitch alloc] initWithFrame:CGRectMake(frame.size.width - 63.0f, (frame.size.height - 31.0f) * 0.5f, 51.0f, 31.0f)];
@@ -878,6 +1016,14 @@ static void startBackgroundMemoryScannerThread(void) {
             case 7:   unlockPremium = sender.isOn; break;
             case 8:   unlockAllLevels = sender.isOn; break;
             case 9:   autoWinAdventure = sender.isOn; break;
+            case 201:
+                fakeDeviceEnabled = sender.isOn;
+                if (fakeDeviceEnabled) {
+                    purgeShopeeRiskKeysFromDefaults([NSUserDefaults standardUserDefaults]);
+                }
+                break;
+            case 202: antiJailbreakEnabled = sender.isOn; break;
+            case 203: unlockVouchersEnabled = sender.isOn; break;
             case 101:
                 rgbGlowText = sender.isOn;
                 [self updateTitleGlow];
@@ -901,7 +1047,7 @@ static void startBackgroundMemoryScannerThread(void) {
 - (void)themeChanged:(UISegmentedControl *)sender {
     @try {
         NSInteger idx = sender.selectedSegmentIndex;
-        if (idx >= ModThemeGlass && idx <= ModThemeMinimalist) {
+        if (idx >= ModThemeIOS && idx <= ModThemeCyberpunk) {
             currentTheme = (ModThemeType)idx;
             if (currentTheme == ModThemeGlass && menuOpacity > 0.85f) {
                 menuOpacity = 0.85f;
@@ -932,32 +1078,94 @@ static void startBackgroundMemoryScannerThread(void) {
     } @catch (__unused NSException *e) {}
 }
 
-- (void)animateIn {
-    self.alpha = 0.0f;
-    self.transform = CGAffineTransformMakeScale(0.88f, 0.88f);
-    [UIView animateWithDuration:0.22f
-                          delay:0.0f
-         usingSpringWithDamping:0.82f
-          initialSpringVelocity:0.6f
-                        options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionAllowUserInteraction
-                     animations:^{
-                         self.alpha = 1.0f;
-                         self.transform = CGAffineTransformIdentity;
-                     }
-                     completion:nil];
+- (void)stopRunningAnimator {
+    if (self.activeAnimator) {
+        if (self.activeAnimator.isRunning) {
+            [self.activeAnimator stopAnimation:YES];
+        }
+        self.activeAnimator = nil;
+    }
 }
 
-- (void)animateOutWithCompletion:(void (^)(void))completion {
-    [UIView animateWithDuration:0.16f
-                          delay:0.0f
-                        options:UIViewAnimationOptionCurveEaseIn | UIViewAnimationOptionAllowUserInteraction
-                     animations:^{
-                         self.alpha = 0.0f;
-                         self.transform = CGAffineTransformMakeScale(0.90f, 0.90f);
-                     }
-                     completion:^(__unused BOOL finished) {
-                         if (completion) completion();
-                     }];
+- (void)openFromAnchorAnimated {
+    @try {
+        [self stopRunningAnimator];
+        self.isClosingAnimation = NO;
+        self.userInteractionEnabled = YES;
+
+        CGFloat currentScaleX = self.transform.a;
+        CGFloat currentScaleY = self.transform.d;
+        BOOL alreadyExpanded = (currentScaleX > 0.96f && currentScaleY > 0.96f && self.alpha > 0.96f);
+        if (alreadyExpanded) {
+            self.transform = CGAffineTransformIdentity;
+            self.alpha = 1.0f;
+            return;
+        }
+
+        if (currentScaleX <= 0.01f || currentScaleY <= 0.01f) {
+            self.transform = CGAffineTransformMakeScale(0.01f, 0.01f);
+            self.alpha = 0.0f;
+        }
+
+        UISpringTimingParameters *spring = [[UISpringTimingParameters alloc] initWithDampingRatio:0.82f
+                                                                             initialVelocity:CGVectorMake(1.4f, 1.4f)];
+        UIViewPropertyAnimator *animator = [[UIViewPropertyAnimator alloc] initWithDuration:0.30
+                                                                      timingParameters:spring];
+        [animator addAnimations:^{
+            self.transform = CGAffineTransformIdentity;
+            self.alpha = 1.0f;
+        }];
+
+        __weak typeof(self) weakSelf = self;
+        [animator addCompletion:^(UIViewAnimatingPosition finalPosition) {
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (!strongSelf) return;
+            if (finalPosition == UIViewAnimatingPositionEnd && !strongSelf.isClosingAnimation) {
+                strongSelf.activeAnimator = nil;
+            }
+        }];
+
+        self.activeAnimator = animator;
+        [animator startAnimation];
+    } @catch (__unused NSException *e) {
+        self.transform = CGAffineTransformIdentity;
+        self.alpha = 1.0f;
+    }
+}
+
+- (void)closeAnimatedWithCompletion:(void (^)(void))completion {
+    @try {
+        [self stopRunningAnimator];
+        self.isClosingAnimation = YES;
+
+        UIViewPropertyAnimator *animator = [[UIViewPropertyAnimator alloc] initWithDuration:0.20
+                                                                                 curve:UIViewAnimationCurveEaseIn
+                                                                            animations:^{
+                                                                                self.transform = CGAffineTransformMakeScale(0.01f, 0.01f);
+                                                                                self.alpha = 0.0f;
+                                                                            }];
+
+        __weak typeof(self) weakSelf = self;
+        [animator addCompletion:^(UIViewAnimatingPosition finalPosition) {
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (!strongSelf) return;
+            strongSelf.activeAnimator = nil;
+            if (strongSelf.isClosingAnimation && finalPosition == UIViewAnimatingPositionEnd) {
+                strongSelf.isClosingAnimation = NO;
+                [strongSelf removeFromSuperview];
+                if (completion) completion();
+            } else {
+                strongSelf.isClosingAnimation = NO;
+            }
+        }];
+
+        self.activeAnimator = animator;
+        [animator startAnimation];
+    } @catch (__unused NSException *e) {
+        self.isClosingAnimation = NO;
+        [self removeFromSuperview];
+        if (completion) completion();
+    }
 }
 
 @end
@@ -966,7 +1174,7 @@ static void startBackgroundMemoryScannerThread(void) {
 // AURORA TRIGGER ("minhtruong ios") ON PRIMARY WINDOW
 // ============================================================
 static const NSInteger kTagAuroraTrigger = 88410;
-static const NSInteger kTagProMenuView    = 88411;
+static const NSInteger kTagUniversalMenu = 88411;
 
 @interface AuroraTriggerView : UIView
 @property (nonatomic, strong) CATextLayer *textLayer;
@@ -1048,18 +1256,20 @@ static UIWindow *primaryHostWindow(void) {
     return app.windows.firstObject;
 }
 
-static void toggleProMenuOnHostWindow(void) {
+static void toggleUniversalMenuOnHostWindow(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
         @try {
             UIWindow *win = primaryHostWindow();
             if (!win) return;
 
-            ProMenuView *existing = (ProMenuView *)[win viewWithTag:kTagProMenuView];
+            UniversalMenuView *existing = (UniversalMenuView *)[win viewWithTag:kTagUniversalMenu];
             if (existing) {
-                existing.userInteractionEnabled = NO;
-                [existing animateOutWithCompletion:^{
-                    [existing removeFromSuperview];
-                }];
+                if (existing.isClosingAnimation) {
+                    // Interrupt closing animation immediately and re-open from current state
+                    [existing openFromAnchorAnimated];
+                    return;
+                }
+                [existing closeAnimatedWithCompletion:nil];
                 return;
             }
 
@@ -1067,23 +1277,23 @@ static void toggleProMenuOnHostWindow(void) {
             CGFloat menuH = MIN(540.0f, win.bounds.size.height - 110.0f);
             CGFloat originX = (win.bounds.size.width - menuW) * 0.5f;
             CGFloat originY = (win.bounds.size.height - menuH) * 0.5f - 10.0f;
-            if (originY < 24.0f) originY = 24.0f;
+            if (originY < 16.0f) originY = 16.0f;
 
-            ProMenuView *menu = [[ProMenuView alloc] initWithFrame:CGRectMake(originX, originY, menuW, menuH)];
-            menu.tag = kTagProMenuView;
+            UniversalMenuView *menu = [[UniversalMenuView alloc] initWithFrame:CGRectMake(originX, originY, menuW, menuH)];
+            menu.tag = kTagUniversalMenu;
             [win addSubview:menu];
-            [menu animateIn];
+            [menu openFromAnchorAnimated];
         } @catch (__unused NSException *e) {}
     });
 }
 
-@interface UIApplication (MTMenuBridge)
-- (void)mt_toggleMenuAction;
+@interface UIApplication (MTUniversalBridge)
+- (void)mt_universalToggleMenu;
 @end
 
-@implementation UIApplication (MTMenuBridge)
-- (void)mt_toggleMenuAction {
-    toggleProMenuOnHostWindow();
+@implementation UIApplication (MTUniversalBridge)
+- (void)mt_universalToggleMenu {
+    toggleUniversalMenuOnHostWindow();
 }
 @end
 
@@ -1121,7 +1331,7 @@ static void ensureAuroraTriggerAttached(void) {
             }
 
             AuroraTriggerView *trigger = [[AuroraTriggerView alloc] initWithFrame:targetFrame];
-            UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:[UIApplication sharedApplication] action:@selector(mt_toggleMenuAction)];
+            UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:[UIApplication sharedApplication] action:@selector(mt_universalToggleMenu)];
             tap.cancelsTouchesInView = NO;
             [trigger addGestureRecognizer:tap];
 
@@ -1132,10 +1342,11 @@ static void ensureAuroraTriggerAttached(void) {
 }
 
 // ============================================================
-// GAMEPLAY & NSUSERDEFAULTS HOOKS (CLASSIC & ADVENTURE)
+// BLOCK BLAST & SHOPEE HOOKS (NSUserDefaults / NSFileManager / SPAPIManager)
 // ============================================================
-static void triggerGameplayActionsIfNeeded(id target) {
+static void triggerBlockBlastActionsIfNeeded(id target) {
     @try {
+        if (detectedAppMode != TargetAppBlockBlast) return;
         if (!target || (!instantWin && !autoClear && !autoWinAdventure)) return;
 
         if (autoClear || instantWin) {
@@ -1173,20 +1384,25 @@ static NSInteger (*orig_UD_integerForKey)(id, SEL, NSString *);
 static NSInteger hooked_UD_integerForKey(id self, SEL _cmd, NSString *defaultName) {
     @try {
         if ([defaultName isKindOfClass:[NSString class]]) {
-            if (unlockAllLevels && isAdventureLevelKey(defaultName)) {
-                return adventureUnlockValue();
+            if (detectedAppMode == TargetAppShopee && fakeDeviceEnabled && isShopeeRiskKey(defaultName)) {
+                return 0;
             }
-            if (maxCoins && isCoinKey(defaultName)) {
-                return clampedMaxCheatValue();
-            }
-            if (maxHints && isHintKey(defaultName)) {
-                return clampedMaxCheatValue();
-            }
-            if (infiniteRevive && isReviveKey(defaultName)) {
-                return clampedMaxCheatValue();
-            }
-            if ((noAds || unlockPremium) && isAdOrPremiumKey(defaultName)) {
-                return 1;
+            if (detectedAppMode == TargetAppBlockBlast) {
+                if (unlockAllLevels && isAdventureLevelKey(defaultName)) {
+                    return adventureUnlockValue();
+                }
+                if (maxCoins && isCoinKey(defaultName)) {
+                    return clampedMaxCheatValue();
+                }
+                if (maxHints && isHintKey(defaultName)) {
+                    return clampedMaxCheatValue();
+                }
+                if (infiniteRevive && isReviveKey(defaultName)) {
+                    return clampedMaxCheatValue();
+                }
+                if ((noAds || unlockPremium) && isAdOrPremiumKey(defaultName)) {
+                    return 1;
+                }
             }
         }
         return orig_UD_integerForKey ? orig_UD_integerForKey(self, _cmd, defaultName) : 0;
@@ -1199,14 +1415,19 @@ static BOOL (*orig_UD_boolForKey)(id, SEL, NSString *);
 static BOOL hooked_UD_boolForKey(id self, SEL _cmd, NSString *defaultName) {
     @try {
         if ([defaultName isKindOfClass:[NSString class]]) {
-            if ((noAds || unlockPremium) && isAdOrPremiumKey(defaultName)) {
-                return YES;
+            if (detectedAppMode == TargetAppShopee && fakeDeviceEnabled && isShopeeRiskKey(defaultName)) {
+                return NO;
             }
-            if (infiniteRevive && isReviveKey(defaultName)) {
-                return YES;
-            }
-            if (unlockAllLevels && isAdventureLevelKey(defaultName)) {
-                return YES;
+            if (detectedAppMode == TargetAppBlockBlast) {
+                if ((noAds || unlockPremium) && isAdOrPremiumKey(defaultName)) {
+                    return YES;
+                }
+                if (infiniteRevive && isReviveKey(defaultName)) {
+                    return YES;
+                }
+                if (unlockAllLevels && isAdventureLevelKey(defaultName)) {
+                    return YES;
+                }
             }
         }
         return orig_UD_boolForKey ? orig_UD_boolForKey(self, _cmd, defaultName) : NO;
@@ -1219,20 +1440,25 @@ static id (*orig_UD_objectForKey)(id, SEL, NSString *);
 static id hooked_UD_objectForKey(id self, SEL _cmd, NSString *defaultName) {
     @try {
         if ([defaultName isKindOfClass:[NSString class]]) {
-            if (unlockAllLevels && isAdventureLevelKey(defaultName)) {
-                return @(adventureUnlockValue());
+            if (detectedAppMode == TargetAppShopee && fakeDeviceEnabled && isShopeeRiskKey(defaultName)) {
+                return nil;
             }
-            if (maxCoins && isCoinKey(defaultName)) {
-                return @(clampedMaxCheatValue());
-            }
-            if (maxHints && isHintKey(defaultName)) {
-                return @(clampedMaxCheatValue());
-            }
-            if (infiniteRevive && isReviveKey(defaultName)) {
-                return @(clampedMaxCheatValue());
-            }
-            if ((noAds || unlockPremium) && isAdOrPremiumKey(defaultName)) {
-                return @YES;
+            if (detectedAppMode == TargetAppBlockBlast) {
+                if (unlockAllLevels && isAdventureLevelKey(defaultName)) {
+                    return @(adventureUnlockValue());
+                }
+                if (maxCoins && isCoinKey(defaultName)) {
+                    return @(clampedMaxCheatValue());
+                }
+                if (maxHints && isHintKey(defaultName)) {
+                    return @(clampedMaxCheatValue());
+                }
+                if (infiniteRevive && isReviveKey(defaultName)) {
+                    return @(clampedMaxCheatValue());
+                }
+                if ((noAds || unlockPremium) && isAdOrPremiumKey(defaultName)) {
+                    return @YES;
+                }
             }
         }
         return orig_UD_objectForKey ? orig_UD_objectForKey(self, _cmd, defaultName) : nil;
@@ -1251,30 +1477,35 @@ static void hooked_UD_setInteger_forKey(id self, SEL _cmd, NSInteger value, NSSt
             return;
         }
 
-        if (unlockAllLevels && isAdventureLevelKey(defaultName)) {
-            NSInteger targetVal = MAX(value, adventureUnlockValue());
-            orig_UD_setInteger_forKey(self, _cmd, targetVal, defaultName);
-            return;
-        }
-        if (maxCoins && isCoinKey(defaultName)) {
-            orig_UD_setInteger_forKey(self, _cmd, clampedMaxCheatValue(), defaultName);
-            return;
-        }
-        if (maxHints && isHintKey(defaultName)) {
-            orig_UD_setInteger_forKey(self, _cmd, clampedMaxCheatValue(), defaultName);
-            return;
-        }
-        if (infiniteRevive && isReviveKey(defaultName)) {
-            orig_UD_setInteger_forKey(self, _cmd, clampedMaxCheatValue(), defaultName);
+        if (detectedAppMode == TargetAppShopee && fakeDeviceEnabled && isShopeeRiskKey(defaultName)) {
             return;
         }
 
-        if (scoreMultiplier > 1.0f && isScoreKey(defaultName)) {
-            NSString *shadowKey = [kScoreKeyPrefix stringByAppendingString:defaultName];
-            NSInteger multiplied = applyScoreMultiplierInternal((NSUserDefaults *)self, defaultName, value);
-            orig_UD_setInteger_forKey(self, _cmd, value, shadowKey);
-            orig_UD_setInteger_forKey(self, _cmd, multiplied, defaultName);
-            return;
+        if (detectedAppMode == TargetAppBlockBlast) {
+            if (unlockAllLevels && isAdventureLevelKey(defaultName)) {
+                NSInteger targetVal = MAX(value, adventureUnlockValue());
+                orig_UD_setInteger_forKey(self, _cmd, targetVal, defaultName);
+                return;
+            }
+            if (maxCoins && isCoinKey(defaultName)) {
+                orig_UD_setInteger_forKey(self, _cmd, clampedMaxCheatValue(), defaultName);
+                return;
+            }
+            if (maxHints && isHintKey(defaultName)) {
+                orig_UD_setInteger_forKey(self, _cmd, clampedMaxCheatValue(), defaultName);
+                return;
+            }
+            if (infiniteRevive && isReviveKey(defaultName)) {
+                orig_UD_setInteger_forKey(self, _cmd, clampedMaxCheatValue(), defaultName);
+                return;
+            }
+            if (scoreMultiplier > 1.0f && isScoreKey(defaultName)) {
+                NSString *shadowKey = [kScoreKeyPrefix stringByAppendingString:defaultName];
+                NSInteger multiplied = applyScoreMultiplierInternal((NSUserDefaults *)self, defaultName, value);
+                orig_UD_setInteger_forKey(self, _cmd, value, shadowKey);
+                orig_UD_setInteger_forKey(self, _cmd, multiplied, defaultName);
+                return;
+            }
         }
 
         orig_UD_setInteger_forKey(self, _cmd, value, defaultName);
@@ -1291,23 +1522,110 @@ static void hooked_UD_setBool_forKey(id self, SEL _cmd, BOOL value, NSString *de
         if (!orig_UD_setBool_forKey) return;
 
         if ([defaultName isKindOfClass:[NSString class]]) {
-            if ((noAds || unlockPremium) && isAdOrPremiumKey(defaultName)) {
-                orig_UD_setBool_forKey(self, _cmd, YES, defaultName);
+            if (detectedAppMode == TargetAppShopee && fakeDeviceEnabled && isShopeeRiskKey(defaultName)) {
                 return;
             }
-            if (infiniteRevive && isReviveKey(defaultName)) {
-                orig_UD_setBool_forKey(self, _cmd, YES, defaultName);
-                return;
-            }
-            if (unlockAllLevels && isAdventureLevelKey(defaultName)) {
-                orig_UD_setBool_forKey(self, _cmd, YES, defaultName);
-                return;
+            if (detectedAppMode == TargetAppBlockBlast) {
+                if ((noAds || unlockPremium) && isAdOrPremiumKey(defaultName)) {
+                    orig_UD_setBool_forKey(self, _cmd, YES, defaultName);
+                    return;
+                }
+                if (infiniteRevive && isReviveKey(defaultName)) {
+                    orig_UD_setBool_forKey(self, _cmd, YES, defaultName);
+                    return;
+                }
+                if (unlockAllLevels && isAdventureLevelKey(defaultName)) {
+                    orig_UD_setBool_forKey(self, _cmd, YES, defaultName);
+                    return;
+                }
             }
         }
         orig_UD_setBool_forKey(self, _cmd, value, defaultName);
     } @catch (__unused NSException *e) {
         if (orig_UD_setBool_forKey) {
             orig_UD_setBool_forKey(self, _cmd, value, defaultName);
+        }
+    }
+}
+
+static void (*orig_UD_setObject_forKey)(id, SEL, id, NSString *);
+static void hooked_UD_setObject_forKey(id self, SEL _cmd, id obj, NSString *defaultName) {
+    @try {
+        if (!orig_UD_setObject_forKey) return;
+        if (detectedAppMode == TargetAppShopee && fakeDeviceEnabled && isShopeeRiskKey(defaultName)) {
+            return;
+        }
+        orig_UD_setObject_forKey(self, _cmd, obj, defaultName);
+    } @catch (__unused NSException *e) {
+        if (orig_UD_setObject_forKey) {
+            orig_UD_setObject_forKey(self, _cmd, obj, defaultName);
+        }
+    }
+}
+
+// NSFileManager anti-jailbreak hook for Shopee
+static BOOL (*orig_FM_fileExistsAtPath)(id, SEL, NSString *);
+static BOOL hooked_FM_fileExistsAtPath(id self, SEL _cmd, NSString *path) {
+    @try {
+        if (detectedAppMode == TargetAppShopee && antiJailbreakEnabled && [path isKindOfClass:[NSString class]]) {
+            NSArray<NSString *> *jbPaths = @[
+                @"/Applications/Cydia.app",
+                @"/bin/bash",
+                @"/usr/sbin/sshd",
+                @"/etc/apt",
+                @"/Library/MobileSubstrate/MobileSubstrate.dylib",
+                @"/var/jb"
+            ];
+            for (NSString *blocked in jbPaths) {
+                if ([path isEqualToString:blocked] || [path hasPrefix:blocked]) {
+                    return NO;
+                }
+            }
+        }
+        return orig_FM_fileExistsAtPath ? orig_FM_fileExistsAtPath(self, _cmd, path) : NO;
+    } @catch (__unused NSException *e) {
+        return orig_FM_fileExistsAtPath ? orig_FM_fileExistsAtPath(self, _cmd, path) : NO;
+    }
+}
+
+// Shopee SPAPIManager voucher min_spend hook
+static id sanitizeVoucherMinSpendObject(id obj) {
+    if (!obj) return obj;
+    if ([obj isKindOfClass:[NSDictionary class]]) {
+        NSMutableDictionary *mut = [(NSDictionary *)obj mutableCopy];
+        for (NSString *k in mut.allKeys) {
+            id val = mut[k];
+            if ([k isKindOfClass:[NSString class]] && [k.lowercaseString containsString:@"min_spend"]) {
+                mut[k] = @0;
+            } else {
+                mut[k] = sanitizeVoucherMinSpendObject(val);
+            }
+        }
+        return mut;
+    }
+    if ([obj isKindOfClass:[NSArray class]]) {
+        NSMutableArray *arr = [NSMutableArray arrayWithCapacity:[(NSArray *)obj count]];
+        for (id item in (NSArray *)obj) {
+            [arr addObject:sanitizeVoucherMinSpendObject(item)];
+        }
+        return arr;
+    }
+    return obj;
+}
+
+static void (*orig_SPAPI_requestWithParams)(id, SEL, id, id);
+static void hooked_SPAPI_requestWithParams(id self, SEL _cmd, id params, id completion) {
+    @try {
+        id outParams = params;
+        if (detectedAppMode == TargetAppShopee && unlockVouchersEnabled && params) {
+            outParams = sanitizeVoucherMinSpendObject(params);
+        }
+        if (orig_SPAPI_requestWithParams) {
+            orig_SPAPI_requestWithParams(self, _cmd, outParams, completion);
+        }
+    } @catch (__unused NSException *e) {
+        if (orig_SPAPI_requestWithParams) {
+            orig_SPAPI_requestWithParams(self, _cmd, params, completion);
         }
     }
 }
@@ -1320,7 +1638,7 @@ static void hooked_VC_viewDidAppear(id self, SEL _cmd, BOOL animated) {
             orig_VC_viewDidAppear(self, _cmd, animated);
         }
         ensureAuroraTriggerAttached();
-        triggerGameplayActionsIfNeeded(self);
+        triggerBlockBlastActionsIfNeeded(self);
     } @catch (__unused NSException *e) {}
 }
 
@@ -1334,29 +1652,29 @@ static void hooked_VC_viewDidLayoutSubviews(id self, SEL _cmd) {
     } @catch (__unused NSException *e) {}
 }
 
-// GameManager & LevelManager hooks
+// Block Blast GameManager & LevelManager hooks
 static void (*orig_Game_addScore)(id, SEL, NSInteger);
 static void hooked_Game_addScore(id self, SEL _cmd, NSInteger delta) {
     @try {
         NSInteger outDelta = delta;
-        if (scoreMultiplier > 1.0f && delta > 0) {
+        if (detectedAppMode == TargetAppBlockBlast && scoreMultiplier > 1.0f && delta > 0) {
             double scaled = (double)delta * (double)scoreMultiplier;
             outDelta = (scaled > (double)NSIntegerMax) ? NSIntegerMax : (NSInteger)llround(scaled);
         }
         if (orig_Game_addScore) {
             orig_Game_addScore(self, _cmd, outDelta);
         }
-        triggerGameplayActionsIfNeeded(self);
+        triggerBlockBlastActionsIfNeeded(self);
     } @catch (__unused NSException *e) {}
 }
 
 static BOOL (*orig_Game_canRevive)(id, SEL);
 static BOOL hooked_Game_canRevive(id self, SEL _cmd) {
     @try {
-        if (infiniteRevive) return YES;
+        if (detectedAppMode == TargetAppBlockBlast && infiniteRevive) return YES;
         return orig_Game_canRevive ? orig_Game_canRevive(self, _cmd) : NO;
     } @catch (__unused NSException *e) {
-        return infiniteRevive ? YES : NO;
+        return (detectedAppMode == TargetAppBlockBlast && infiniteRevive) ? YES : NO;
     }
 }
 
@@ -1366,8 +1684,8 @@ static void hooked_Adventure_startLevel(id self, SEL _cmd, NSInteger levelId) {
         if (orig_Adventure_startLevel) {
             orig_Adventure_startLevel(self, _cmd, levelId);
         }
-        if (autoWinAdventure) {
-            triggerGameplayActionsIfNeeded(self);
+        if (detectedAppMode == TargetAppBlockBlast && autoWinAdventure) {
+            triggerBlockBlastActionsIfNeeded(self);
         }
     } @catch (__unused NSException *e) {}
 }
@@ -1378,8 +1696,8 @@ static void hooked_Adventure_loadLevel(id self, SEL _cmd, id levelArg) {
         if (orig_Adventure_loadLevel) {
             orig_Adventure_loadLevel(self, _cmd, levelArg);
         }
-        if (autoWinAdventure) {
-            triggerGameplayActionsIfNeeded(self);
+        if (detectedAppMode == TargetAppBlockBlast && autoWinAdventure) {
+            triggerBlockBlastActionsIfNeeded(self);
         }
     } @catch (__unused NSException *e) {}
 }
@@ -1405,6 +1723,7 @@ static void installRuntimeHooks(void) {
             hookInstanceMethodIfExists(udClass, @selector(objectForKey:), (IMP)hooked_UD_objectForKey, (IMP *)&orig_UD_objectForKey);
             hookInstanceMethodIfExists(udClass, @selector(setInteger:forKey:), (IMP)hooked_UD_setInteger_forKey, (IMP *)&orig_UD_setInteger_forKey);
             hookInstanceMethodIfExists(udClass, @selector(setBool:forKey:), (IMP)hooked_UD_setBool_forKey, (IMP *)&orig_UD_setBool_forKey);
+            hookInstanceMethodIfExists(udClass, @selector(setObject:forKey:), (IMP)hooked_UD_setObject_forKey, (IMP *)&orig_UD_setObject_forKey);
         }
 
         Class vcClass = NSClassFromString(@"UIViewController");
@@ -1413,25 +1732,37 @@ static void installRuntimeHooks(void) {
             hookInstanceMethodIfExists(vcClass, @selector(viewDidLayoutSubviews), (IMP)hooked_VC_viewDidLayoutSubviews, (IMP *)&orig_VC_viewDidLayoutSubviews);
         }
 
-        NSArray<NSString *> *managerClasses = @[
-            @"GameManager", @"LevelManager", @"AdventureManager", @"GameController",
-            @"BlockPuzzleController", @"GameplayController"
-        ];
-        for (NSString *clsName in managerClasses) {
-            Class gameCls = NSClassFromString(clsName);
-            if (!gameCls) continue;
+        if (detectedAppMode == TargetAppShopee) {
+            Class fmClass = NSClassFromString(@"NSFileManager");
+            if (fmClass) {
+                hookInstanceMethodIfExists(fmClass, @selector(fileExistsAtPath:), (IMP)hooked_FM_fileExistsAtPath, (IMP *)&orig_FM_fileExistsAtPath);
+            }
 
-            if (class_getInstanceMethod(gameCls, @selector(addScore:))) {
-                hookInstanceMethodIfExists(gameCls, @selector(addScore:), (IMP)hooked_Game_addScore, (IMP *)&orig_Game_addScore);
+            Class spApiClass = NSClassFromString(@"SPAPIManager");
+            if (spApiClass && class_getInstanceMethod(spApiClass, @selector(requestWithParams:completion:))) {
+                hookInstanceMethodIfExists(spApiClass, @selector(requestWithParams:completion:), (IMP)hooked_SPAPI_requestWithParams, (IMP *)&orig_SPAPI_requestWithParams);
             }
-            if (class_getInstanceMethod(gameCls, @selector(canRevive))) {
-                hookInstanceMethodIfExists(gameCls, @selector(canRevive), (IMP)hooked_Game_canRevive, (IMP *)&orig_Game_canRevive);
-            }
-            if (class_getInstanceMethod(gameCls, @selector(startLevel:))) {
-                hookInstanceMethodIfExists(gameCls, @selector(startLevel:), (IMP)hooked_Adventure_startLevel, (IMP *)&orig_Adventure_startLevel);
-            }
-            if (class_getInstanceMethod(gameCls, @selector(loadLevel:))) {
-                hookInstanceMethodIfExists(gameCls, @selector(loadLevel:), (IMP)hooked_Adventure_loadLevel, (IMP *)&orig_Adventure_loadLevel);
+        } else {
+            NSArray<NSString *> *managerClasses = @[
+                @"GameManager", @"LevelManager", @"AdventureManager", @"GameController",
+                @"BlockPuzzleController", @"GameplayController"
+            ];
+            for (NSString *clsName in managerClasses) {
+                Class gameCls = NSClassFromString(clsName);
+                if (!gameCls) continue;
+
+                if (class_getInstanceMethod(gameCls, @selector(addScore:))) {
+                    hookInstanceMethodIfExists(gameCls, @selector(addScore:), (IMP)hooked_Game_addScore, (IMP *)&orig_Game_addScore);
+                }
+                if (class_getInstanceMethod(gameCls, @selector(canRevive))) {
+                    hookInstanceMethodIfExists(gameCls, @selector(canRevive), (IMP)hooked_Game_canRevive, (IMP *)&orig_Game_canRevive);
+                }
+                if (class_getInstanceMethod(gameCls, @selector(startLevel:))) {
+                    hookInstanceMethodIfExists(gameCls, @selector(startLevel:), (IMP)hooked_Adventure_startLevel, (IMP *)&orig_Adventure_startLevel);
+                }
+                if (class_getInstanceMethod(gameCls, @selector(loadLevel:))) {
+                    hookInstanceMethodIfExists(gameCls, @selector(loadLevel:), (IMP)hooked_Adventure_loadLevel, (IMP *)&orig_Adventure_loadLevel);
+                }
             }
         }
     } @catch (__unused NSException *e) {}
@@ -1440,7 +1771,11 @@ static void installRuntimeHooks(void) {
 __attribute__((constructor))
 static void mt_tweak_init(void) {
     @try {
+        detectTargetApplication();
         loadConfig();
+        if (detectedAppMode == TargetAppShopee && fakeDeviceEnabled) {
+            purgeShopeeRiskKeysFromDefaults([NSUserDefaults standardUserDefaults]);
+        }
         installRuntimeHooks();
         ensureAuroraTriggerAttached();
         startBackgroundMemoryScannerThread();
